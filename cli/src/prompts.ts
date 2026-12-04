@@ -1,7 +1,7 @@
 import { confirm, input, select } from "@inquirer/prompts";
 import { validateProjectName, type Flavor } from "./rename.ts";
 import type { DbEngine, SchemaLib } from "./scaffold.ts";
-import type { StyleChoice } from "./template-config.ts";
+import type { Adapter, StyleChoice } from "./template-config.ts";
 
 export async function askProjectName(): Promise<string> {
   return input({
@@ -45,6 +45,27 @@ export async function askDatabase(): Promise<DbEngine> {
       { name: "PostgreSQL", value: "postgres" },
     ],
   });
+}
+
+export async function askAdapter(): Promise<Adapter> {
+  return select<Adapter>({
+    message: "Server adapter:",
+    default: "fastify",
+    choices: [
+      { name: "Fastify — default", value: "fastify" },
+      { name: "Node", value: "node" },
+    ],
+  });
+}
+
+export async function resolveAdapter(
+  adapter: Adapter | undefined,
+  interactive: boolean,
+  prompt: () => Promise<Adapter> = askAdapter,
+): Promise<Adapter> {
+  if (adapter !== undefined) return adapter;
+  if (!interactive) return "fastify";
+  return prompt();
 }
 
 export async function askStyling(): Promise<StyleChoice> {

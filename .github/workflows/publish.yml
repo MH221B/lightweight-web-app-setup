@@ -10,7 +10,7 @@ permissions:
 
 env:
   NODE_VERSION: "24.19.0"
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.4.5"
 
 jobs:
   publish:

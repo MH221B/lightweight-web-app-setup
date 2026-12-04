@@ -9,10 +9,13 @@ import {
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ADAPTER_DEPS,
   CLIENT_DIR,
   DOTFILES,
+  NODE_OVERLAY_SETS,
   OVERLAY_SETS,
   type Flavor,
+  type NodeOverlaySet,
   type OverlaySet,
 } from "../src/template-config.ts";
 import { walkFiles } from "../src/walk.ts";
@@ -25,6 +28,7 @@ interface PackageJson {
   scripts?: Record<string, string>;
   overrides?: Record<string, OverrideValue>;
   dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -35,10 +39,24 @@ const TEMPLATES_ROOT = join(CLI_ROOT, "templates");
 const OVERLAYS_ROOT = join(CLI_ROOT, "overlays");
 const VP_BIN = join(REPO_ROOT, "node_modules", "vite-plus", "bin", "vp");
 const ASSEMBLY_ROOT = join(CLI_ROOT, "__sync_in_memory__");
+// `cli/node-adapter/server/package.json` is a dependency source, not a patch.
+// The Node manifest transform reads adapter versions from ADAPTER_DEPS and
+// composes the manifest from the base; it never copies this file wholesale.
 const assembled = new Map<string, Buffer>();
 
 function isAssemblyPath(file: string): boolean {
   return resolve(file).startsWith(`${ASSEMBLY_ROOT}${sep}`);
+}
+
+function hasAssembledFile(file: string): boolean {
+  return assembled.has(resolve(file));
+}
+
+function assembledFiles(dir: string): string[] {
+  const prefix = `${dir}${sep}`;
+  return [...assembled.keys()]
+    .filter((file) => file.startsWith(prefix))
+    .map((file) => relative(dir, file).split(sep).join("/"));
 }
 
 async function readFile(file: string): Promise<Buffer>;
@@ -69,6 +87,7 @@ const EXCLUDED_PREFIXES = [
   ".github/",
   "artifact/",
   "cli/",
+  "docs/",
   "client-angular/.angular/",
   "client-angular/dist/",
   "client-angular/variants/",
@@ -302,7 +321,7 @@ bun install --frozen-lockfile
 bun run verify
 \`\`\`
 
-Expected: \`bun run check\` (format, lint, typecheck) and \`bun run build\` (React) exit 0; the integration tests report \`24 pass\`, \`0 fail\`.
+Expected: \`bun run check\` (format, lint, typecheck) and \`bun run build\` (React) exit 0; the integration tests report \`25 pass\`, \`0 fail\`.
 
 Production check:
 
@@ -470,7 +489,7 @@ bun install --frozen-lockfile
 bun run verify
 \`\`\`
 
-Expected: \`bun run check\` (format, lint, typecheck, angular-eslint) and \`bun run build\` (Angular) exit 0; the integration tests report \`24 pass\`, \`0 fail\`.
+Expected: \`bun run check\` (format, lint, typecheck, angular-eslint) and \`bun run build\` (Angular) exit 0; the integration tests report \`25 pass\`, \`0 fail\`.
 
 Production check:
 
@@ -585,8 +604,11 @@ const VITE_REMOVE_ALL: Record<Flavor, Array<{ find: string; count: number }>> = 
 };
 
 const VITE_CLI_EDITS: Array<[find: string, replacement: string]> = [
-  ['      "cli/dist/**",\n      "cli/templates/**",\n      "cli/overlays/**",\n', ""],
-  ['      "cli/dist/**",\n', ""],
+  [
+    '      "cli/dist/**",\n      "cli/node-adapter/**",\n      "cli/templates/**",\n      "cli/overlays/**",\n',
+    "",
+  ],
+  ['      "cli/dist/**",\n      "cli/node-adapter/**",\n', ""],
 ];
 
 const REACT_TEST_REWRITES: Array<{
@@ -934,8 +956,8 @@ const PG_README_EDITS: Array<[string, string]> = [
     "Server tests use `bun:test` on purpose: they exercise the NestJS/Fastify app against a temporary PostgreSQL database (`starter_test_<random>`) that the suite creates on the server named by `DATABASE_URL`, applies the checked-in migrations to, and drops afterwards; this needs `CREATEDB`. Databases you keep are never migrated or mutated — the suite connects to the named database only to administer its temporary one — and abrupt termination can leave a temporary database behind (cleanup is best-effort). Without `DATABASE_URL` the PostgreSQL tests skip. `bun run test` delegates to `bun test` in `server/`.",
   ],
   [
-    "; the integration tests report `24 pass`, `0 fail`.",
-    "; with `DATABASE_URL` set (the role needs `CREATEDB`) the integration tests report `24 pass`, `0 fail`. Without `DATABASE_URL` the PostgreSQL tests skip: `7 pass`, `23 skip`, `0 fail`.",
+    "; the integration tests report `25 pass`, `0 fail`.",
+    "; with `DATABASE_URL` set (the role needs `CREATEDB`) the integration tests report `25 pass`, `0 fail`. Without `DATABASE_URL` the PostgreSQL tests skip: `7 pass`, `24 skip`, `0 fail`.",
   ],
   [
     "- Default database: `server/data/app.db`. Override with `DATABASE_PATH`.",
@@ -1066,7 +1088,7 @@ async function writeStyleOverlay(
   flavor: Flavor,
   style: "style-tailwind" | "style-both",
   outRoot: string,
-): Promise<void> {
+): Promise<string[]> {
   const variant = style === "style-tailwind" ? "tailwind" : "both";
   const variantRoot = `${CLIENT_DIR[flavor]}/variants/${variant}`;
   for (const file of await listFiles(join(REPO_ROOT, variantRoot))) {
@@ -1082,6 +1104,7 @@ async function writeStyleOverlay(
     removalsFile,
     `${JSON.stringify(STYLE_OVERLAY_REMOVALS[flavor][variant], null, 2)}\n`,
   );
+  return assembledFiles(outRoot);
 }
 
 async function writeEffectContract(outRoot: string): Promise<void> {
@@ -1316,14 +1339,137 @@ async function writePostgresOverlay(
   await writeRemovals(outRoot);
 }
 
+const NODE_SOURCE_MANIFEST = "cli/node-adapter/server/package.json";
+const NODE_BASE_OVERLAY: Record<NodeOverlaySet, OverlaySet | null> = {
+  "node-zod-sqlite": null,
+  "node-effect-sqlite": "effect-sqlite",
+  "node-zod-postgres": "zod-postgres",
+  "node-effect-postgres": "effect-postgres",
+};
+
+const NODE_README_EDITS: Array<[string, string]> = [
+  ["NestJS/Fastify API on Bun", "NestJS Node adapter API on Bun"],
+  [
+    "- **API:** NestJS controllers, modules, and services using Fastify on Bun.",
+    "- **API:** NestJS controllers, modules, and services using the Nest Node adapter on Bun.",
+  ],
+  ["they exercise the NestJS/Fastify app against", "they exercise the NestJS Node app against"],
+  ["NestJS/Fastify on Bun", "NestJS with the Node adapter on Bun"],
+  [
+    "Compressible responses of at least 1024 bytes are gzip-compressed when the client requests gzip; the plugin also supports other negotiated encodings.",
+    "Compressible responses of at least 1024 bytes are gzip-compressed when the client requests gzip.",
+  ],
+];
+
+async function assertNodeSourceManifest(composed: PackageJson): Promise<void> {
+  const source = await readJson<PackageJson>(join(REPO_ROOT, NODE_SOURCE_MANIFEST));
+  const dependencies = source.dependencies ?? {};
+  const devDependencies = source.devDependencies ?? {};
+  const composedOrpc = composed.dependencies?.["@orpc/nest"];
+  if (
+    dependencies["@nestjs/common"] !== ADAPTER_DEPS.nest ||
+    dependencies["@nestjs/core"] !== ADAPTER_DEPS.nest ||
+    dependencies["@nestjs/platform-node"] !== ADAPTER_DEPS.nest
+  ) {
+    throw new SyncError(`${NODE_SOURCE_MANIFEST}: Nest versions must match ADAPTER_DEPS.nest`);
+  }
+  if (
+    dependencies["@orpc/nest"] !== ADAPTER_DEPS.orpcNest ||
+    composedOrpc !== ADAPTER_DEPS.orpcNest
+  ) {
+    throw new SyncError(`${NODE_SOURCE_MANIFEST}: @orpc/nest must match ADAPTER_DEPS.orpcNest`);
+  }
+  if (dependencies["compression"] !== ADAPTER_DEPS.compression) {
+    throw new SyncError(`${NODE_SOURCE_MANIFEST}: compression must match ADAPTER_DEPS.compression`);
+  }
+  if (devDependencies["@types/compression"] !== ADAPTER_DEPS.compressionTypes) {
+    throw new SyncError(
+      `${NODE_SOURCE_MANIFEST}: @types/compression must match ADAPTER_DEPS.compressionTypes`,
+    );
+  }
+  if (
+    "fastify" in dependencies ||
+    "@nestjs/platform-fastify" in dependencies ||
+    "@fastify/compress" in dependencies
+  ) {
+    throw new SyncError(`${NODE_SOURCE_MANIFEST}: the Node source must not carry Fastify packages`);
+  }
+}
+
+function transformNodeManifest(pkg: PackageJson): void {
+  const dependencies = pkg.dependencies;
+  if (!dependencies) throw new SyncError("server/package.json: dependencies are missing");
+  for (const name of ["fastify", "@nestjs/platform-fastify", "@fastify/compress"]) {
+    delete dependencies[name];
+  }
+  dependencies["@nestjs/common"] = ADAPTER_DEPS.nest;
+  dependencies["@nestjs/core"] = ADAPTER_DEPS.nest;
+  dependencies["@nestjs/platform-node"] = ADAPTER_DEPS.nest;
+  dependencies["compression"] = ADAPTER_DEPS.compression;
+  const devDependencies = pkg.devDependencies ?? (pkg.devDependencies = {});
+  devDependencies["@types/compression"] = ADAPTER_DEPS.compressionTypes;
+}
+
+async function writeNodeOverlay(
+  flavor: Flavor,
+  set: NodeOverlaySet,
+  outRoot: string,
+  templatesRoot: string,
+): Promise<string[]> {
+  const baseSet = NODE_BASE_OVERLAY[set];
+  if (baseSet !== null) await writeOverlaySet(flavor, baseSet, outRoot, templatesRoot);
+
+  await writeOverlayFile(outRoot, "server/src/app.ts", "cli/node-adapter/server/src/app.ts");
+  await writeOverlayFile(
+    outRoot,
+    "server/src/hosting.ts",
+    "cli/node-adapter/server/src/hosting.ts",
+  );
+
+  const manifestFile = join(outRoot, "server/package.json");
+  const manifestSource = hasAssembledFile(manifestFile)
+    ? manifestFile
+    : join(templatesRoot, flavor, "server/package.json");
+  const pkg = await readJson<PackageJson>(manifestSource);
+  await assertNodeSourceManifest(pkg);
+  transformNodeManifest(pkg);
+  await mkdir(dirname(manifestFile), { recursive: true });
+  await writeJson(manifestFile, pkg);
+
+  const readmeFile = join(outRoot, "README.md");
+  const readmeSource = hasAssembledFile(readmeFile)
+    ? readmeFile
+    : join(templatesRoot, flavor, "README.md");
+  let readme = await readFile(readmeSource, "utf8");
+  for (const [find, replacement] of NODE_README_EDITS) {
+    readme = replaceOnce(readme, find, replacement, `README.md node adapter (${flavor})`);
+  }
+  await mkdir(dirname(readmeFile), { recursive: true });
+  await writeFile(readmeFile, readme);
+
+  const database = set.endsWith("postgres") ? "postgres" : "sqlite";
+  await writeOverlayFile(
+    outRoot,
+    "architecture.mmd",
+    `cli/scripts/assets/architecture.node-${database}.mmd`,
+  );
+  await writeOverlayFile(
+    outRoot,
+    "architecture.svg",
+    `cli/scripts/assets/architecture.node-${database}.svg`,
+  );
+  return assembledFiles(outRoot);
+}
+
 async function writeOverlaySet(
   flavor: Flavor,
   set: OverlaySet,
   outRoot: string,
   templatesRoot: string,
-): Promise<void> {
-  if (set === "effect-sqlite") return writeEffectSqliteOverlay(flavor, outRoot, templatesRoot);
-  return writePostgresOverlay(flavor, set, outRoot, templatesRoot);
+): Promise<string[]> {
+  if (set === "effect-sqlite") await writeEffectSqliteOverlay(flavor, outRoot, templatesRoot);
+  else await writePostgresOverlay(flavor, set, outRoot, templatesRoot);
+  return assembledFiles(outRoot);
 }
 
 async function copyTrackedFile(file: string, outRoot: string): Promise<void> {
@@ -1337,7 +1483,7 @@ async function copyTrackedFile(file: string, outRoot: string): Promise<void> {
 }
 
 function countFiles(dir: string): number {
-  return [...assembled.keys()].filter((file) => file.startsWith(`${dir}${sep}`)).length;
+  return assembledFiles(dir).length;
 }
 
 const listFiles = walkFiles;
@@ -1369,13 +1515,18 @@ async function main(): Promise<void> {
     console.log(`assembled ${flavor}: ${countFiles(outRoot)} files`);
     for (const set of OVERLAY_SETS) {
       const overlayRoot = join(overlaysRoot, flavor, set);
-      await writeOverlaySet(flavor, set, overlayRoot, templatesRoot);
-      console.log(`assembled ${flavor} overlay ${set}: ${countFiles(overlayRoot)} files`);
+      const files = await writeOverlaySet(flavor, set, overlayRoot, templatesRoot);
+      console.log(`assembled ${flavor} overlay ${set}: ${files.length} files`);
+    }
+    for (const set of NODE_OVERLAY_SETS) {
+      const overlayRoot = join(overlaysRoot, flavor, set);
+      const files = await writeNodeOverlay(flavor, set, overlayRoot, templatesRoot);
+      console.log(`assembled ${flavor} overlay ${set}: ${files.length} files`);
     }
     for (const style of ["style-tailwind", "style-both"] as const) {
       const overlayRoot = join(overlaysRoot, flavor, style);
-      await writeStyleOverlay(flavor, style, overlayRoot);
-      console.log(`assembled ${flavor} overlay ${style}: ${countFiles(overlayRoot)} files`);
+      const files = await writeStyleOverlay(flavor, style, overlayRoot);
+      console.log(`assembled ${flavor} overlay ${style}: ${files.length} files`);
     }
   }
   await rm(TEMPLATES_ROOT, { recursive: true, force: true });

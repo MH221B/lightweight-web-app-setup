@@ -1,3 +1,5 @@
-import { CI_COMBOS } from "../src/scaffold.ts";
+import { CI_COMBOS, NODE_CI_COMBOS } from "../src/scaffold.ts";
 
-console.log(JSON.stringify({ include: CI_COMBOS }));
+const node = process.argv[2] === "node";
+
+console.log(JSON.stringify({ include: node ? NODE_CI_COMBOS : CI_COMBOS }));

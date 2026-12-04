@@ -5,6 +5,7 @@ import {
   DOTFILES,
   STYLE_OVERLAYS,
   overlaySetFor,
+  type Adapter,
   type DbEngine,
   type SchemaLib,
   type StyleChoice,
@@ -31,6 +32,20 @@ export const COMBOS = (["react", "angular"] as const).flatMap((flavor) =>
   ),
 );
 
+export const NODE_COMBOS = (["react", "angular"] as const).flatMap((flavor) =>
+  (["zod", "effect"] as const).flatMap((schema) =>
+    (["sqlite", "postgres"] as const).flatMap((db) =>
+      (["scss", "tailwind", "both"] as const).map((style) => ({
+        flavor,
+        schema,
+        db,
+        style,
+        adapter: "node" as const,
+      })),
+    ),
+  ),
+);
+
 // The heavy CI workflows run this sample: every flavor and schema and database
 // with the default style, plus both Tailwind styles on the cheapest quad. The
 // full 24-case COMBOS oracle still runs in `bun run test:cli`.
@@ -51,6 +66,19 @@ export const CI_COMBOS = (["react", "angular"] as const).flatMap((flavor) => [
   })),
 ]);
 
+// The Node adapter matrix: the four React schema/database pairs plus the
+// Angular Zod/SQLite baseline. The default style keeps the job focused on the
+// adapter; the Task 5 scaffold tests cover the other combinations.
+export const NODE_CI_COMBOS = (
+  [
+    { flavor: "react", schema: "zod", db: "sqlite", style: "scss" },
+    { flavor: "react", schema: "effect", db: "sqlite", style: "scss" },
+    { flavor: "react", schema: "zod", db: "postgres", style: "scss" },
+    { flavor: "react", schema: "effect", db: "postgres", style: "scss" },
+    { flavor: "angular", schema: "zod", db: "sqlite", style: "scss" },
+  ] as const
+).map((combo) => ({ ...combo, adapter: "node" as const }));
+
 export interface ScaffoldOptions {
   flavor: Flavor;
   projectName: string;
@@ -59,6 +87,7 @@ export interface ScaffoldOptions {
   schema: SchemaLib;
   db: DbEngine;
   style?: StyleChoice;
+  adapter?: Adapter;
 }
 
 export interface ScaffoldResult {
@@ -69,6 +98,7 @@ export interface ScaffoldResult {
   schema: SchemaLib;
   db: DbEngine;
   style: StyleChoice;
+  adapter: Adapter;
   skipped: string[];
   removed: string[];
 }
@@ -187,8 +217,10 @@ function parentPath(path: string): string {
 
 export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const style = options.style ?? "scss";
+  const adapter = options.adapter ?? "fastify";
+  const combos = adapter === "node" ? NODE_COMBOS : COMBOS;
   if (
-    !COMBOS.some(
+    !combos.some(
       ({ flavor, schema, db, style: candidate }) =>
         flavor === options.flavor &&
         schema === options.schema &&
@@ -209,7 +241,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     );
   }
 
-  const set = overlaySetFor(options.schema, options.db);
+  const set = overlaySetFor(options.schema, options.db, adapter);
   const styleOverlay = STYLE_OVERLAYS[style];
   const overlaySets: string[] = [];
   if (set !== null) overlaySets.push(set);
@@ -226,7 +258,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     overlays.push({ dir: overlayDir, removals: await readRemovals(overlayDir) });
   }
   const targetDir = resolve(options.targetDir);
-  if (set === null) {
+  if (set === null || set === "node-zod-sqlite") {
     for (const path of ["server/src/env.ts", "shared/notes.contract.ts"]) {
       const existing = await stat(join(targetDir, path)).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;
@@ -277,6 +309,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     schema: options.schema,
     db: options.db,
     style: style,
+    adapter,
     skipped: skipped,
     removed: removed,
   };

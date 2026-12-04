@@ -17,6 +17,10 @@ export const OPTIONS = [
   { flags: "--tailwind", description: "Style with Tailwind CSS", group: "styling" },
   { flags: "--both", description: "Use SCSS and Tailwind CSS together", group: "styling" },
   {
+    flags: "--node-adapter",
+    description: "Use the Nest Node adapter instead of Fastify",
+  },
+  {
     flags: "--name <name>",
     description: "Project and npm package name (defaults to target directory without a TTY)",
   },

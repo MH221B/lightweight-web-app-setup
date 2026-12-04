@@ -13,16 +13,18 @@ import {
   askSchemaLibrary,
   askStyling,
   confirmNonEmpty,
+  resolveAdapter,
 } from "./prompts.ts";
 import { validateProjectName, type Flavor } from "./rename.ts";
 import { scaffold, type DbEngine, type SchemaLib } from "./scaffold.ts";
-import type { StyleChoice } from "./template-config.ts";
+import type { Adapter, StyleChoice } from "./template-config.ts";
 
 interface ParsedArgs {
   flavor?: Flavor;
   schema?: SchemaLib;
   db?: DbEngine;
   style?: StyleChoice;
+  adapter?: Adapter;
   name?: string;
   target?: string;
   install: boolean;
@@ -67,6 +69,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       parsed.name = arg.slice("--name=".length);
     } else if (arg === "--no-install") {
       parsed.install = false;
+    } else if (arg === "--node-adapter") {
+      parsed.adapter = "node";
     } else if (arg === "--help" || arg === "-h") {
       parsed.help = true;
     } else if (arg === "--version" || arg === "-v") {
@@ -117,6 +121,7 @@ async function main(): Promise<void> {
   flavor ??= await askFlavor();
   schema ??= interactive ? await askSchemaLibrary() : "zod";
   db ??= interactive ? await askDatabase() : "sqlite";
+  const adapter = await resolveAdapter(parsed.adapter, interactive);
   style ??= interactive ? await askStyling() : "scss";
   target ??= await askDirectory(name);
 
@@ -128,7 +133,15 @@ async function main(): Promise<void> {
     if (!(await confirmNonEmpty(targetDir))) fail("Aborted.");
   }
 
-  const result = await scaffold({ flavor, projectName: name, targetDir, schema, db, style });
+  const result = await scaffold({
+    flavor,
+    projectName: name,
+    targetDir,
+    schema,
+    db,
+    style,
+    adapter,
+  });
   for (const path of result.skipped) {
     console.log(`${styleText("yellow", "!")} skipped existing file: ${path}`);
   }

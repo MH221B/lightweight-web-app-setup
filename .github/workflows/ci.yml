@@ -11,7 +11,7 @@ concurrency:
 
 env:
   NODE_VERSION: "24.19.0"
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.4.5"
 
 jobs:
   combos:
@@ -25,6 +25,17 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - id: matrix
         run: echo "matrix=$(bun run cli/scripts/list-combos.ts)" >> "$GITHUB_OUTPUT"
+  node-combos:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - id: matrix
+        run: echo "matrix=$(bun run cli/scripts/list-combos.ts node)" >> "$GITHUB_OUTPUT"
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -175,6 +186,72 @@ jobs:
       - name: Verify the scaffolded project
         working-directory: ${{ runner.temp }}/ci-app-${{ matrix.flavor }}-${{ matrix.schema }}-${{ matrix.db }}
         run: bun run verify
+  # bun run build is intentionally omitted: this matrix gates the generated Node
+  # adapter through check and test; the existing packed-smoke matrix owns builds.
+  node-adapter:
+    needs: node-combos
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.node-combos.outputs.matrix) }}
+    env:
+      # The service only supplies server coordinates; the generated suite
+      # creates and drops its own starter_test_* database.
+      DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgres://postgres:postgres@localhost:5432/postgres' || '' }}
+      STARTER_REQUIRE_POSTGRES: ${{ matrix.db == 'postgres' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Pack and extract the CLI
+        run: |
+          mkdir -p artifact
+          cd cli
+          npm pack --pack-destination ../artifact
+          cd ..
+          tar -xzf artifact/lwapp-*.tgz -C artifact
+      - name: Install the packed runtime dependency
+        working-directory: artifact/package
+        run: npm install --omit=dev --ignore-scripts
+      - name: Scaffold with the Node adapter
+        working-directory: artifact/package
+        run: node dist/index.js --${{ matrix.flavor }} --${{ matrix.schema }} --${{ matrix.db }} --${{ matrix.style }} --node-adapter --name node-ci-app --no-install "${{ runner.temp }}/node-ci-app-${{ matrix.flavor }}-${{ matrix.schema }}-${{ matrix.db }}"
+      - name: Install the scaffolded project
+        working-directory: ${{ runner.temp }}/node-ci-app-${{ matrix.flavor }}-${{ matrix.schema }}-${{ matrix.db }}
+        run: bun install
+      - name: Check the scaffolded project
+        working-directory: ${{ runner.temp }}/node-ci-app-${{ matrix.flavor }}-${{ matrix.schema }}-${{ matrix.db }}
+        run: bun run check
+      - name: Tests require the full Node suite
+        working-directory: ${{ runner.temp }}/node-ci-app-${{ matrix.flavor }}-${{ matrix.schema }}-${{ matrix.db }}
+        run: |
+          set -o pipefail
+          bun run test 2>&1 | tee node-tests.log
+          # `bun run --filter` prefixes every line with "<workspace> test: ";
+          # strip it so the reporter's summary lines start at column zero.
+          sed -E 's/^server test: //' node-tests.log > node-summary.log
+          ! grep -Eq '^ *[1-9][0-9]* fail' node-summary.log
+          grep -Eq '^ *25 pass' node-summary.log
+          ! grep -Eq '^ *[1-9][0-9]* skip' node-summary.log
   packed-smoke:
     needs: combos
     runs-on: ubuntu-latest
@@ -226,9 +303,9 @@ jobs:
           ! grep -Eq '^ *[1-9][0-9]* fail' smoke-summary.log
           if [ "${{ matrix.db }}" = "postgres" ]; then
             grep -Eq '^ *7 pass' smoke-summary.log
-            # 17 gated tests + two skipped hooks per gated file.
-            grep -Eq '^ *23 skip' smoke-summary.log
+            # 18 gated tests + two skipped hooks per gated file.
+            grep -Eq '^ *24 skip' smoke-summary.log
           else
-            grep -Eq '^ *24 pass' smoke-summary.log
+            grep -Eq '^ *25 pass' smoke-summary.log
             ! grep -Eq '^ *[1-9][0-9]* skip' smoke-summary.log
           fi

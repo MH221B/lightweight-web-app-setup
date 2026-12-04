@@ -15,6 +15,7 @@ export default defineConfig({
     },
     ignorePatterns: [
       "cli/dist/**",
+      "cli/node-adapter/**",
       "cli/templates/**",
       "cli/overlays/**",
       "client/dist/**",
@@ -31,6 +32,7 @@ export default defineConfig({
     ignorePatterns: [
       "bun.lock",
       "cli/dist/**",
+      "cli/node-adapter/**",
       "client/dist/**",
       "client-angular/dist/**",
       "client-angular/.angular/**",

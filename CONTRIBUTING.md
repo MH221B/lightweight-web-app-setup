@@ -60,7 +60,9 @@ bun install --frozen-lockfile
 bun run verify
 ```
 
-Expected: `bun run check` (format, lint, typecheck, angular-eslint) and `bun run build` (React and Angular) exit 0; the integration tests report `37 pass`, `23 skip`, `0 fail` locally (the 17 gated tests plus two skipped hooks per gated file; Bun 1.4.4 counts a skipped suite's hooks as skips), and `54 pass` when `DATABASE_URL` is set (the role needs `CREATEDB`).
+Expected: `bun run check` (format, lint, typecheck, angular-eslint) and `bun run build` (React and Angular) exit 0; the integration tests report `38 pass`, `24 skip`, `0 fail` locally (the 18 gated tests plus two skipped hooks per gated file; Bun 1.4.5 counts a skipped suite's hooks as skips), and `56 pass` when `DATABASE_URL` is set (the role needs `CREATEDB`).
+
+The default server and its generated Fastify baseline are gate-tested on NestJS 12.6.3 with Fastify 5.12.8. The opt-in `--node-adapter` scaffold runs the same server suite on the Nest Node adapter. CI has a dedicated five-entry Node matrix — React with Zod/Effect × SQLite/PostgreSQL, plus Angular with Zod/SQLite — that runs `bun install`, `bun run check`, and `bun run test`, with the PostgreSQL 17 service and `DATABASE_URL` only on PostgreSQL entries. Counts are unchanged from the default suite: `38 pass`, `24 skip` locally and `56 pass` with `DATABASE_URL`.
 
 Production check:
 

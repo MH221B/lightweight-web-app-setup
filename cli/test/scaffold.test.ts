@@ -15,6 +15,13 @@ import {
   type SchemaLib,
   type StyleChoice,
 } from "../src/scaffold.ts";
+import {
+  ADAPTER_DEPS,
+  NODE_OVERLAY_SETS,
+  overlaySetFor,
+  type Adapter,
+  type NodeOverlaySet,
+} from "../src/template-config.ts";
 
 interface PackageJson {
   name?: string;
@@ -78,6 +85,7 @@ async function assertScaffold(
   schema: SchemaLib = "zod",
   db: DbEngine = "sqlite",
   style: StyleChoice = "scss",
+  adapter: Adapter = "fastify",
 ): Promise<void> {
   const sharedPkg = await readJson<PackageJson>(join(dir, "shared", "package.json"));
   const serverPkg = await readJson<PackageJson>(join(dir, "server", "package.json"));
@@ -86,6 +94,28 @@ async function assertScaffold(
   const envTest = await readFile(join(dir, "server", "test", "env.test.ts"), "utf8");
   const contractTest = await readFile(join(dir, "server", "test", "contract.test.ts"), "utf8");
   const readme = await readFile(join(dir, "README.md"), "utf8");
+
+  if (adapter === "node") {
+    expect(serverPkg.dependencies?.["@nestjs/platform-node"]).toBe(ADAPTER_DEPS.nest);
+    expect(serverPkg.dependencies?.["@nestjs/platform-fastify"]).toBeUndefined();
+    expect(serverPkg.dependencies?.fastify).toBeUndefined();
+    expect(serverPkg.dependencies?.["@fastify/compress"]).toBeUndefined();
+    expect(serverPkg.dependencies?.compression).toBe(ADAPTER_DEPS.compression);
+    expect(serverPkg.devDependencies?.["@types/compression"]).toBe(ADAPTER_DEPS.compressionTypes);
+    expect(readme).toContain("Node adapter");
+    expect(readme).not.toContain("Fastify");
+  } else {
+    expect(serverPkg.dependencies?.["@nestjs/platform-node"]).toBeUndefined();
+  }
+  const appSource = await readFile(join(dir, "server", "src", "app.ts"), "utf8");
+  const hostingSource = await readFile(join(dir, "server", "src", "hosting.ts"), "utf8");
+  if (adapter === "node") {
+    expect(appSource).toContain('from "@nestjs/platform-node"');
+    expect(appSource).not.toContain("@nestjs/platform-fastify");
+    expect(hostingSource).toContain('from "@nestjs/platform-node"');
+  } else {
+    expect(appSource).toContain('from "@nestjs/platform-fastify"');
+  }
 
   expect(envTest).toContain('from "@server/env"');
   expect(contractTest).toContain('from "@shared/notes.contract"');
@@ -183,6 +213,12 @@ async function assertScaffold(
     expect(text).toContain(databaseLabel);
     expect(text).not.toContain(otherDatabaseLabel);
   }
+  if (adapter === "node") {
+    expect(diagramSource).toContain("Node adapter");
+    expect(diagram).toContain("Node adapter");
+  } else {
+    expect(diagramSource).toContain("Fastify");
+  }
   const sourceLabels = [
     ...Array.from(
       diagramSource.matchAll(/^\s*\w+\[\(?(.+?)\)?\]/gm),
@@ -198,11 +234,11 @@ async function assertScaffold(
   expect(svgLabels.sort()).toEqual(sourceLabels.sort());
   expect(readme).toContain("shared/notes.meta.ts");
   if (db === "postgres") {
-    expect(readme).toContain("`7 pass`, `23 skip`");
-    expect(readme).toContain("`24 pass`");
+    expect(readme).toContain("`7 pass`, `24 skip`");
+    expect(readme).toContain("`25 pass`");
   } else {
-    expect(readme).not.toContain("23 skip");
-    expect(readme).toContain("`24 pass`");
+    expect(readme).not.toContain("24 skip");
+    expect(readme).toContain("`25 pass`");
   }
 
   if (schema === "zod") {
@@ -503,9 +539,119 @@ for (const combo of COMBOS) {
     expect(result.schema).toBe(combo.schema);
     expect(result.db).toBe(combo.db);
     expect(result.style).toBe(combo.style);
+    expect(result.adapter).toBe("fastify");
     await assertScaffold(combo.flavor, dir, combo.schema, combo.db, combo.style);
   });
 }
+
+const NODE_SCAFFOLD_CASES = [
+  { flavor: "react", schema: "zod", db: "sqlite" },
+  { flavor: "react", schema: "effect", db: "sqlite" },
+  { flavor: "react", schema: "zod", db: "postgres" },
+  { flavor: "react", schema: "effect", db: "postgres" },
+  { flavor: "angular", schema: "zod", db: "sqlite" },
+] as const;
+
+for (const combo of NODE_SCAFFOLD_CASES) {
+  test(`scaffolds node adapter ${combo.flavor} ${combo.schema} ${combo.db}`, async () => {
+    const dir = await makeTarget(combo.flavor);
+    const result = await scaffold({
+      flavor: combo.flavor,
+      projectName: PROJECT,
+      targetDir: dir,
+      schema: combo.schema,
+      db: combo.db,
+      style: "scss",
+      adapter: "node",
+    });
+    expect(result.schema).toBe(combo.schema);
+    expect(result.db).toBe(combo.db);
+    expect(result.style).toBe("scss");
+    expect(result.adapter).toBe("node");
+    await assertScaffold(combo.flavor, dir, combo.schema, combo.db, "scss", "node");
+  });
+}
+
+test("scaffolds node adapter with Tailwind", async () => {
+  const dir = await makeTarget("react");
+  const result = await scaffold({
+    flavor: "react",
+    projectName: PROJECT,
+    targetDir: dir,
+    schema: "zod",
+    db: "sqlite",
+    style: "tailwind",
+    adapter: "node",
+  });
+  expect(result.style).toBe("tailwind");
+  expect(result.adapter).toBe("node");
+  await assertScaffold("react", dir, "zod", "sqlite", "tailwind", "node");
+});
+
+test("node-zod-sqlite refuses an existing variant file", async () => {
+  for (const path of ["server/src/env.ts", "shared/notes.contract.ts"]) {
+    const dir = await makeTarget("react");
+    const file = join(dir, path);
+    const text = `// hand-written ${path}\n`;
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, text);
+
+    const error = await scaffold({
+      flavor: "react",
+      projectName: PROJECT,
+      targetDir: dir,
+      schema: "zod",
+      db: "sqlite",
+      adapter: "node",
+    }).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toHaveProperty("message", `Cannot determine existing scaffold variant: ${path}`);
+    expect(await readFile(file, "utf8")).toBe(text);
+  }
+});
+
+test("node-zod-sqlite reports a user-owned app.ts as an overlay conflict", async () => {
+  const dir = await makeTarget("react");
+  const app = join(dir, "server", "src", "app.ts");
+  const text = "// hand-written app\nexport const app = 1;\n";
+  await mkdir(dirname(app), { recursive: true });
+  await writeFile(app, text);
+
+  const error = await scaffold({
+    flavor: "react",
+    projectName: PROJECT,
+    targetDir: dir,
+    schema: "zod",
+    db: "sqlite",
+    adapter: "node",
+  }).then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  expect(error).toBeInstanceOf(Error);
+  expect(error).toHaveProperty(
+    "message",
+    "Overlay conflicts with an existing file: server/src/app.ts",
+  );
+  expect(await readFile(app, "utf8")).toBe(text);
+});
+
+test("adapter dependency versions stay consistent", async () => {
+  const root = await readJson<PackageJson>(join(REPO_ROOT, "server", "package.json"));
+  const node = await readJson<PackageJson>(
+    join(REPO_ROOT, "cli", "node-adapter", "server", "package.json"),
+  );
+  for (const manifest of [root, node]) {
+    expect(manifest.dependencies?.["@nestjs/common"]).toBe(ADAPTER_DEPS.nest);
+    expect(manifest.dependencies?.["@nestjs/core"]).toBe(ADAPTER_DEPS.nest);
+    expect(manifest.dependencies?.["@orpc/nest"]).toBe(ADAPTER_DEPS.orpcNest);
+  }
+  expect(root.dependencies?.["@nestjs/platform-fastify"]).toBe(ADAPTER_DEPS.nest);
+  expect(node.dependencies?.["@nestjs/platform-node"]).toBe(ADAPTER_DEPS.nest);
+});
 
 test("Angular dev server serves its main module", async () => {
   const child = spawn(
@@ -743,6 +889,7 @@ test("prints the flag recipe when stdin is not a TTY", () => {
   expect(output).toContain("lwapp needs a TTY for prompts. Non-interactive usage:");
   expect(output).toContain("npx lwapp --react my-app");
   expect(output).toContain("npx lwapp --angular my-app");
+  expect(output).toContain("--node-adapter");
   for (const args of [["--react"], ["my-app"]]) {
     const missing = spawnSync("node", [CLI_ENTRY, ...args], { encoding: "utf8", input: "" });
     expect(missing.status).toBe(1);
@@ -753,6 +900,7 @@ test("prints the flag recipe when stdin is not a TTY", () => {
   }
   const help = spawnSync("node", [CLI_ENTRY, "--help"], { encoding: "utf8" });
   expect(help.status).toBe(0);
+  expect(help.stdout).toContain("--node-adapter");
   for (const option of OPTIONS) {
     expect(help.stdout).toContain(option.flags);
     expect(help.stdout).toContain(option.description);
@@ -820,6 +968,9 @@ test("spawned entry scaffolds the react flavor", async () => {
   expect((await stat(join(dir, "client"))).isDirectory()).toBe(true);
   const shared = await readJson<PackageJson>(join(dir, "shared", "package.json"));
   expect(shared.dependencies?.zod).toBeDefined();
+  const server = await readJson<PackageJson>(join(dir, "server", "package.json"));
+  expect(server.dependencies?.["@nestjs/platform-node"]).toBeUndefined();
+  expect(server.dependencies?.fastify).toBeDefined();
   expect((await stat(join(dir, "server", "drizzle"))).isDirectory()).toBe(true);
 });
 
@@ -846,6 +997,23 @@ test("spawned entry scaffolds the angular flavor", async () => {
   const shared = await readJson<PackageJson>(join(dir, "shared", "package.json"));
   expect(shared.dependencies?.effect).toBeDefined();
   expect((await stat(join(dir, "server", "drizzle-pg"))).isDirectory()).toBe(true);
+});
+
+test("spawned entry scaffolds the Node adapter", async () => {
+  const dir = await makeTarget("react");
+  const env = { ...process.env, LWAPP_TEMPLATES_DIR: templatesRoot() };
+  const result = spawnSync(
+    "node",
+    [CLI_ENTRY, "--react", "--node-adapter", "--name", PROJECT, "--no-install", dir],
+    { encoding: "utf8", env },
+  );
+  expect(result.status).toBe(0);
+  const server = await readJson<PackageJson>(join(dir, "server", "package.json"));
+  expect(server.dependencies?.["@nestjs/platform-node"]).toBe(ADAPTER_DEPS.nest);
+  expect(server.dependencies?.fastify).toBeUndefined();
+  expect(await readFile(join(dir, "server", "src", "app.ts"), "utf8")).toContain(
+    'from "@nestjs/platform-node"',
+  );
 });
 
 test("rejects conflicting database flags before writing", async () => {
@@ -968,6 +1136,142 @@ test("rejects conflicting styling flags before writing", async () => {
   );
   expect(await stat(dir).catch(() => null)).toBeNull();
 });
+
+const NODE_OVERLAYS = join(REPO_ROOT, "cli", "overlays");
+const NODE_CASES: Array<{ set: NodeOverlaySet; schema: SchemaLib; db: DbEngine }> = [
+  { set: "node-zod-sqlite", schema: "zod", db: "sqlite" },
+  { set: "node-effect-sqlite", schema: "effect", db: "sqlite" },
+  { set: "node-zod-postgres", schema: "zod", db: "postgres" },
+  { set: "node-effect-postgres", schema: "effect", db: "postgres" },
+];
+
+function mermaidLabels(source: string): string[] {
+  return [
+    ...Array.from(source.matchAll(/^\s*\w+\[\(?(.+?)\)?\]/gm), (match) => match[1] ?? "").flatMap(
+      (label) => label.split("<br/>"),
+    ),
+    ...Array.from(source.matchAll(/\|([^|]+)\|/g), (match) => match[1] ?? ""),
+    ...Array.from(source.matchAll(/^\s*subgraph (.+)$/gm), (match) => match[1] ?? ""),
+  ];
+}
+
+function svgLabels(markup: string): string[] {
+  return Array.from(
+    markup.matchAll(/<(?:text|tspan)\b[^>]*>([^<]+)<\/(?:text|tspan)>/g),
+    (match) => match[1] ?? "",
+  );
+}
+
+test("node-overlay maps every schema/database pair to a Node set", () => {
+  expect([...NODE_OVERLAY_SETS]).toEqual(NODE_CASES.map(({ set }) => set));
+  const fastifySets = {
+    "zod-sqlite": null,
+    "effect-sqlite": "effect-sqlite",
+    "zod-postgres": "zod-postgres",
+    "effect-postgres": "effect-postgres",
+  } as const;
+  for (const schema of ["zod", "effect"] as const) {
+    for (const db of ["sqlite", "postgres"] as const) {
+      const key = `${schema}-${db}` as keyof typeof fastifySets;
+      expect(overlaySetFor(schema, db, "node")).toBe(`node-${schema}-${db}`);
+      expect(overlaySetFor(schema, db)).toBe(fastifySets[key]);
+      expect(overlaySetFor(schema, db, "fastify")).toBe(fastifySets[key]);
+    }
+  }
+});
+
+for (const flavor of ["react", "angular"] as const) {
+  test(`node-overlay composes every ${flavor} Node set`, async () => {
+    for (const { set, schema, db } of NODE_CASES) {
+      expect(overlaySetFor(schema, db, "node")).toBe(set);
+      const dir = join(NODE_OVERLAYS, flavor, set);
+      const pkg = await readJson<PackageJson>(join(dir, "server", "package.json"));
+      const dependencies = pkg.dependencies ?? {};
+      const devDependencies = pkg.devDependencies ?? {};
+
+      expect(dependencies["@nestjs/common"]).toBe(ADAPTER_DEPS.nest);
+      expect(dependencies["@nestjs/core"]).toBe(ADAPTER_DEPS.nest);
+      expect(dependencies["@nestjs/platform-node"]).toBe(ADAPTER_DEPS.nest);
+      expect(dependencies["@nestjs/platform-fastify"]).toBeUndefined();
+      expect(dependencies.fastify).toBeUndefined();
+      expect(dependencies["@fastify/compress"]).toBeUndefined();
+      expect(dependencies["@orpc/nest"]).toBe(ADAPTER_DEPS.orpcNest);
+      expect(dependencies.compression).toBe(ADAPTER_DEPS.compression);
+      expect(devDependencies["@types/compression"]).toBe(ADAPTER_DEPS.compressionTypes);
+      expect(pkg.scripts?.test).toBe("bun test");
+
+      if (db === "postgres") {
+        expect(dependencies.postgres).toBe("3.4.9");
+        expect(
+          (await stat(join(dir, "server", "drizzle-pg", "meta", "_journal.json"))).isFile(),
+        ).toBe(true);
+      } else {
+        expect(dependencies.postgres).toBeUndefined();
+        expect(await stat(join(dir, "server", "drizzle-pg")).catch(() => null)).toBeNull();
+      }
+      if (schema === "effect") {
+        expect(dependencies.zod).toBeUndefined();
+        expect(dependencies.effect).toBe("4.1.0");
+      } else {
+        expect(dependencies.zod).toBe("3");
+      }
+
+      const app = await readFile(join(dir, "server", "src", "app.ts"), "utf8");
+      const hosting = await readFile(join(dir, "server", "src", "hosting.ts"), "utf8");
+      expect(app).toContain('from "@nestjs/platform-node"');
+      expect(app).not.toContain("@nestjs/platform-fastify");
+      expect(hosting).toContain(
+        'import type { NodeRequest, NodeResponse } from "@nestjs/platform-node";',
+      );
+
+      const readme = await readFile(join(dir, "README.md"), "utf8");
+      expect(readme).toContain("NestJS Node adapter API on Bun");
+      expect(readme).toContain("using the Nest Node adapter on Bun.");
+      expect(readme).toContain("they exercise the NestJS Node app against");
+      expect(readme).toContain("NestJS with the Node adapter on Bun");
+      expect(readme).toContain(
+        "Compressible responses of at least 1024 bytes are gzip-compressed when the client requests gzip.",
+      );
+      expect(readme).not.toContain("Fastify");
+      expect(readme).not.toContain("negotiated encodings");
+      expect(readme).toContain(flavor === "react" ? "React 19 client" : "Angular 22 client");
+      if (schema === "effect") {
+        expect(readme).toContain("Effect Schema validates request bodies;");
+        expect(readme).not.toContain("Zod validates request bodies;");
+      } else {
+        expect(readme).toContain("Zod validates request bodies;");
+      }
+      if (db === "postgres") {
+        expect(readme).toContain("PostgreSQL");
+        expect(readme).not.toContain("SQLite");
+      } else {
+        expect(readme).toContain("SQLite");
+        expect(readme).not.toContain("PostgreSQL");
+      }
+
+      const diagramSource = await readFile(join(dir, "architecture.mmd"), "utf8");
+      const diagram = await readFile(join(dir, "architecture.svg"), "utf8");
+      const databaseLabel = db === "postgres" ? "PostgreSQL" : "SQLite";
+      const otherDatabaseLabel = db === "postgres" ? "SQLite" : "PostgreSQL";
+      for (const text of [diagramSource, diagram]) {
+        expect(text).toContain("Node adapter");
+        expect(text).toContain(databaseLabel);
+        expect(text).not.toContain(otherDatabaseLabel);
+        expect(text).not.toContain("Fastify");
+      }
+      expect(svgLabels(diagram).sort()).toEqual(mermaidLabels(diagramSource).sort());
+
+      const removalsFile = join(dir, "removals.json");
+      if (db === "postgres") {
+        const removals = await readJson<string[]>(removalsFile);
+        expect(removals).toContain("server/drizzle.config.ts");
+        expect(removals).toContain("server/drizzle/");
+      } else {
+        expect(await stat(removalsFile).catch(() => null)).toBeNull();
+      }
+    }
+  });
+}
 
 afterAll(async () => {
   await Promise.all(created.map((dir) => rm(dir, { recursive: true, force: true })));

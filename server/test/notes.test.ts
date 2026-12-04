@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import net from "node:net";
+import type { Server } from "node:http";
 import { createApp } from "@server/app";
 import { createDb, migrateDb } from "@server/db";
 import type { AppDatabase } from "@server/schema";
@@ -35,6 +37,79 @@ const postJson = (body: unknown) => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+
+async function listeningPort(): Promise<number> {
+  const server = app.getHttpServer() as Server;
+  if (!server.listening) await app.listen(0, "127.0.0.1");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing server address");
+  return address.port;
+}
+
+function chunkedBody(text: string, parts = 1): string[] {
+  const size = Math.ceil(text.length / parts);
+  const chunks: string[] = [];
+  for (let index = 0; index < text.length; index += size) {
+    const piece = text.slice(index, index + size);
+    chunks.push(`${piece.length.toString(16)}\r\n${piece}\r\n`);
+  }
+  chunks.push("0\r\n\r\n");
+  return chunks;
+}
+
+function decodeChunked(text: string): string {
+  let decoded = "";
+  let index = 0;
+  for (;;) {
+    const lineEnd = text.indexOf("\r\n", index);
+    if (lineEnd < 0) return decoded;
+    const size = Number.parseInt(text.slice(index, lineEnd), 16);
+    if (!Number.isFinite(size) || size === 0) return decoded;
+    decoded += text.slice(lineEnd + 2, lineEnd + 2 + size);
+    index = lineEnd + 2 + size + 2;
+  }
+}
+
+async function rawPost(
+  port: number,
+  headers: string[],
+  chunks: string[],
+  gap = 0,
+): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host: "127.0.0.1", port }, async () => {
+      socket.write(
+        [
+          "POST /api/notes HTTP/1.1",
+          "Host: 127.0.0.1",
+          "Content-Type: application/json",
+          "Connection: close",
+          ...headers,
+          "",
+          "",
+        ].join("\r\n"),
+      );
+      for (const chunk of chunks) {
+        if (socket.destroyed) break;
+        socket.write(chunk);
+        if (gap) await new Promise((done) => setTimeout(done, gap));
+      }
+    });
+    let data = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => (data += chunk));
+    socket.on("error", reject);
+    socket.on("close", () => {
+      const [head, ...rest] = data.split("\r\n\r\n");
+      const status = Number(head?.split(" ")[1]);
+      const raw = rest.join("\r\n\r\n").trim();
+      const body = head?.toLowerCase().includes("transfer-encoding: chunked")
+        ? decodeChunked(raw)
+        : raw;
+      resolve({ status, body: body ? JSON.parse(body) : null });
+    });
+  });
+}
 
 describe("notes api", () => {
   test("creates a note and returns it in the list", async () => {
@@ -163,5 +238,49 @@ describe("notes api", () => {
       if (original) Object.defineProperty(globalThis, "location", original);
       else Reflect.deleteProperty(globalThis, "location");
     }
+  });
+
+  test("empty JSON parity across real HTTP framings", async () => {
+    const port = await listeningPort();
+    const empty = "0\r\n\r\n";
+    for (const [name, headers, chunks] of [
+      ["content-length 0", ["Content-Length: 0"], []],
+      ["chunked empty", ["Transfer-Encoding: chunked"], [empty]],
+      [
+        "chunked empty with charset",
+        ["Transfer-Encoding: chunked", "Content-Type: application/json; charset=utf-8"],
+        [empty],
+      ],
+      ["chunked empty with trailers", ["Transfer-Encoding: chunked"], ["0\r\nX-Probe: 1\r\n\r\n"]],
+    ] as const) {
+      const response = await rawPost(port, [...headers], [...chunks]);
+      expect({ name, ...response }).toEqual({
+        name,
+        status: 400,
+        body: { error: "Request failed (400)" },
+      });
+    }
+
+    const streamed = await rawPost(
+      port,
+      ["Transfer-Encoding: chunked"],
+      chunkedBody(JSON.stringify({ text: "streamed note" }), 2),
+      10,
+    );
+    expect(streamed.status).toBe(201);
+    expect(streamed.body).toHaveProperty("note.text", "streamed note");
+
+    const invalid = await rawPost(port, ["Transfer-Encoding: chunked"], chunkedBody("{not json"));
+    expect(invalid).toEqual({ status: 400, body: { error: "Invalid JSON body" } });
+
+    const validation = await rawPost(
+      port,
+      ["Transfer-Encoding: chunked"],
+      chunkedBody(JSON.stringify({ text: "   " })),
+    );
+    expect(validation).toEqual({
+      status: 400,
+      body: { error: "Note text must be 1-200 characters" },
+    });
   });
 });

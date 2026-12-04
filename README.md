@@ -2,6 +2,8 @@
 
 A Bun workspace with two client flavors — React 19 and Angular 22 — against one NestJS/Fastify API on Bun. The Notes example is intentionally disposable.
 
+The API is gate-tested on NestJS 12.6.3. Pass `--node-adapter` to `lwapp` to scaffold the Nest Node adapter instead of the default.
+
 Start a project with [`lwapp`](cli/README.md):
 
 ```bash
@@ -11,7 +13,7 @@ npx lwapp my-app
 ## Stack
 
 - **Clients:** React 19 on Vite+ with TanStack Router and Query; Angular 22 on the Angular CLI (standalone, zoneless, Signal Forms) with TanStack Angular Query. Both ship with SCSS; `lwapp` can scaffold either with Tailwind CSS or with both pipelines instead.
-- **API:** NestJS controllers, modules, and services using Fastify on Bun.
+- **API:** NestJS 12.6.3 controllers, modules, and services using Fastify 5.12.8 on Bun, gate-tested on both the default Fastify adapter and the opt-in Nest Node adapter (`--node-adapter`).
 - **Shared data layer:** an oRPC v1 contract and framework-free oRPC fetch helpers in `shared/`. Zod validates request bodies; both clients and the server use the same route and response types.
 - **Data:** Effect handles storage errors; Drizzle accesses SQLite through `bun:sqlite`. A PostgreSQL twin (`postgres.js` + Drizzle's `postgres-js` adapter) lives under `server/src/variants/postgres/` and scaffolds with `--postgres`.
 
@@ -27,14 +29,14 @@ Client styling is configured in the client directory. See its package manifest a
 
 ## Prerequisites
 
-- Bun 1.4.4 (`bun --version`)
+- Bun 1.4.5 (`bun --version`)
 - Node.js 24.15 or newer. The Angular CLI 22 requires `^22.22.3 || ^24.15.0 || >=26.0.0`; this repository is verified on 24.19.0 and CI pins that version.
 
 ## Vite+ tooling
 
 The project-local `vite-plus@1.7.0` needs no global install. `vp dev` runs the React dev server (`bun run dev:client`) with the React Compiler and router plugin. `vp build` builds React; `bun run build` also builds Angular. `vp check` uses the root `vite.config.ts` and ignores generated and build paths.
 
-`bun run test` runs the server and CLI suites with `bun:test`. Server tests exercise the NestJS/Fastify app against in-memory `bun:sqlite` using the checked-in Drizzle migration.
+`bun run test` runs the server and CLI suites with `bun:test`. Server tests exercise the NestJS/Fastify app against in-memory `bun:sqlite` using the checked-in Drizzle migration. The server suite is gate-tested on NestJS 12.6.3 with Fastify 5.12.8; `--node-adapter` projects run the same suite on the Nest Node adapter.
 
 ## Angular flavor
 
@@ -174,7 +176,7 @@ To rename rather than remove, replace `Notes` and `notes` consistently across th
 
 - `client/` — React 19, Vite+, TanStack Router and Query, oRPC OpenAPI client
 - `client-angular/` — Angular 22, Angular CLI, Signal Forms, TanStack Angular Query, oRPC OpenAPI client
-- `server/` — NestJS/Fastify on Bun, oRPC v1, Effect, Zod, Drizzle, SQLite (PostgreSQL twins under `server/src/variants/postgres/`)
+- `server/` — NestJS 12.6.3 on Fastify 5.12.8 by default, or the opt-in Nest Node adapter (`lwapp --node-adapter`), on Bun; oRPC v1, Effect, Zod, Drizzle, SQLite (PostgreSQL twins under `server/src/variants/postgres/`)
 - `server/drizzle-pg/` — the PostgreSQL twin's committed migration history
 - `shared/` — `notes.meta.ts`, the oRPC v1 API contract, and the framework-free oRPC client both flavors import
 - [`cli/`](cli/README.md) — the `lwapp` scaffolder and its tests
