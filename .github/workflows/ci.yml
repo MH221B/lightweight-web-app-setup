@@ -106,8 +106,8 @@ jobs:
         run: |
           bun test test/notes-postgres.test.ts test/hosting-postgres.test.ts test/client-dist-postgres.test.ts \
             --reporter=junit --reporter-outfile=pg-collected.xml
-          grep -q 'testsuites name="bun test" tests="17"' pg-collected.xml
-          grep -q '<testsuite name="test/notes-postgres.test.ts" [^>]*tests="9"' pg-collected.xml
+          grep -q 'testsuites name="bun test" tests="18"' pg-collected.xml
+          grep -q '<testsuite name="test/notes-postgres.test.ts" [^>]*tests="10"' pg-collected.xml
           grep -q '<testsuite name="test/hosting-postgres.test.ts" [^>]*tests="7"' pg-collected.xml
           grep -q '<testsuite name="test/client-dist-postgres.test.ts" [^>]*tests="1"' pg-collected.xml
           grep -Eq '<testsuites [^>]*failures="0"[^>]*skipped="0"' pg-collected.xml
