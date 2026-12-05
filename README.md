@@ -12,7 +12,7 @@ npx lwapp my-app
 
 ## Stack
 
-- **Clients:** React 19 on Vite+ with TanStack Router and Query; Angular 22 on the Angular CLI (standalone, zoneless, Signal Forms) with TanStack Angular Query. Both ship with SCSS; `lwapp` can scaffold either with Tailwind CSS or with both pipelines instead.
+- **Clients:** React 19 on Vite+ with TanStack Router and Query; Angular 22 on the Angular CLI (standalone, zoneless, Signal Forms) with TanStack Angular Query. React ships with SCSS, Tailwind CSS and shadcn/ui; Angular ships with SCSS. `lwapp` offers SCSS, Tailwind CSS or both for either flavor.
 - **API:** NestJS 12.6.3 controllers, modules, and services using Fastify 5.12.8 on Bun, gate-tested on both the default Fastify adapter and the opt-in Nest Node adapter (`--node-adapter`).
 - **Shared data layer:** an oRPC v1 contract and framework-free oRPC fetch helpers in `shared/`. Zod validates request bodies; both clients and the server use the same route and response types.
 - **Data:** Effect handles storage errors; Drizzle accesses SQLite through `bun:sqlite`. A PostgreSQL twin (`postgres.js` + Drizzle's `postgres-js` adapter) lives under `server/src/variants/postgres/` and scaffolds with `--postgres`.
@@ -21,7 +21,7 @@ npx lwapp my-app
 
 ## Styling
 
-The checked-in React and Angular clients use SCSS. `lwapp` defaults to SCSS and also offers `--tailwind` and `--both`.
+The checked-in React client uses SCSS, Tailwind CSS and shadcn/ui; the checked-in Angular client uses SCSS. `lwapp` defaults to `--both` for React and `--scss` for Angular. React `--tailwind` also includes shadcn/ui; React `--scss` does not.
 
 The `both` choice runs two pipelines: Tailwind in a plain `.css` entry and SCSS in its own entry. No Tailwind directive lives inside a `.scss` file, because the Tailwind Vite plugin ignores Sass files.
 

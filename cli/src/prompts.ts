@@ -1,7 +1,7 @@
 import { confirm, input, select } from "@inquirer/prompts";
-import { validateProjectName, type Flavor } from "./rename.ts";
+import { validateProjectName } from "./rename.ts";
 import type { DbEngine, SchemaLib } from "./scaffold.ts";
-import type { Adapter, StyleChoice } from "./template-config.ts";
+import { defaultStyleFor, type Adapter, type Flavor, type StyleChoice } from "./template-config.ts";
 
 export async function askProjectName(): Promise<string> {
   return input({
@@ -68,15 +68,23 @@ export async function resolveAdapter(
   return prompt();
 }
 
-export async function askStyling(): Promise<StyleChoice> {
+export async function askStyling(flavor: Flavor): Promise<StyleChoice> {
+  const choices =
+    flavor === "react"
+      ? [
+          { name: "SCSS and Tailwind CSS with shadcn/ui — default", value: "both" as const },
+          { name: "Tailwind CSS with shadcn/ui", value: "tailwind" as const },
+          { name: "SCSS", value: "scss" as const },
+        ]
+      : [
+          { name: "SCSS — default", value: "scss" as const },
+          { name: "Tailwind CSS", value: "tailwind" as const },
+          { name: "SCSS and Tailwind CSS", value: "both" as const },
+        ];
   return select<StyleChoice>({
     message: "Styling:",
-    default: "scss",
-    choices: [
-      { name: "SCSS — default", value: "scss" },
-      { name: "Tailwind CSS", value: "tailwind" },
-      { name: "SCSS and Tailwind CSS", value: "both" },
-    ],
+    default: defaultStyleFor(flavor),
+    choices,
   });
 }
 

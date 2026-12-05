@@ -537,7 +537,7 @@ const README_LINE_EDITS: Record<Flavor, Array<[find: string, replacement: string
       "The client imports the shared data layer, not the server application.",
     ],
     [
-      "The checked-in React and Angular clients use SCSS. `lwapp` defaults to SCSS and also offers `--tailwind` and `--both`.\n\nThe `both` choice runs two pipelines: Tailwind in a plain `.css` entry and SCSS in its own entry. No Tailwind directive lives inside a `.scss` file, because the Tailwind Vite plugin ignores Sass files.\n\n",
+      "The checked-in React client uses SCSS, Tailwind CSS and shadcn/ui; the checked-in Angular client uses SCSS. `lwapp` defaults to `--both` for React and `--scss` for Angular. React `--tailwind` also includes shadcn/ui; React `--scss` does not.\n\nThe `both` choice runs two pipelines: Tailwind in a plain `.css` entry and SCSS in its own entry. No Tailwind directive lives inside a `.scss` file, because the Tailwind Vite plugin ignores Sass files.\n\n",
       "",
     ],
   ],
@@ -567,7 +567,7 @@ const README_LINE_EDITS: Record<Flavor, Array<[find: string, replacement: string
       "the root and the server stay on TypeScript 7",
     ],
     [
-      "The checked-in React and Angular clients use SCSS. `lwapp` defaults to SCSS and also offers `--tailwind` and `--both`.\n\nThe `both` choice runs two pipelines: Tailwind in a plain `.css` entry and SCSS in its own entry. No Tailwind directive lives inside a `.scss` file, because the Tailwind Vite plugin ignores Sass files.\n\n",
+      "The checked-in React client uses SCSS, Tailwind CSS and shadcn/ui; the checked-in Angular client uses SCSS. `lwapp` defaults to `--both` for React and `--scss` for Angular. React `--tailwind` also includes shadcn/ui; React `--scss` does not.\n\nThe `both` choice runs two pipelines: Tailwind in a plain `.css` entry and SCSS in its own entry. No Tailwind directive lives inside a `.scss` file, because the Tailwind Vite plugin ignores Sass files.\n\n",
       "",
     ],
   ],
@@ -1078,12 +1078,19 @@ async function writeRemovals(outRoot: string): Promise<void> {
 // against `written`: the scaffold writes `client/...` and `client-angular/...`
 // paths, so a bare `src/styles.scss` would never match. Directory entries end
 // in `/` so `applyRemovals` prunes them.
-const STYLE_OVERLAY_REMOVALS: Record<Flavor, Record<"tailwind" | "both", string[]>> = {
+const STYLE_OVERLAY_REMOVALS: Record<Flavor, Record<"scss" | "tailwind" | "both", string[]>> = {
   react: {
+    scss: [
+      "client/components.json",
+      "client/src/tailwind.css",
+      "client/src/components/ui/",
+      "client/src/lib/",
+    ],
     tailwind: ["client/src/styles.scss", "client/src/styles/"],
     both: [],
   },
   angular: {
+    scss: [],
     tailwind: [
       "client-angular/src/styles.scss",
       "client-angular/src/styles/",
@@ -1096,10 +1103,11 @@ const STYLE_OVERLAY_REMOVALS: Record<Flavor, Record<"tailwind" | "both", string[
 
 async function writeStyleOverlay(
   flavor: Flavor,
-  style: "style-tailwind" | "style-both",
+  style: "style-scss" | "style-tailwind" | "style-both",
   outRoot: string,
 ): Promise<string[]> {
-  const variant = style === "style-tailwind" ? "tailwind" : "both";
+  const variant =
+    style === "style-scss" ? "scss" : style === "style-tailwind" ? "tailwind" : "both";
   const variantRoot = `${CLIENT_DIR[flavor]}/variants/${variant}`;
   for (const file of await listFiles(join(REPO_ROOT, variantRoot))) {
     await writeOverlayFile(
@@ -1550,7 +1558,11 @@ async function main(): Promise<void> {
       const files = await writeNodeOverlay(flavor, set, overlayRoot, templatesRoot);
       console.log(`assembled ${flavor} overlay ${set}: ${files.length} files`);
     }
-    for (const style of ["style-tailwind", "style-both"] as const) {
+    const styles =
+      flavor === "react"
+        ? (["style-scss", "style-tailwind"] as const)
+        : (["style-tailwind", "style-both"] as const);
+    for (const style of styles) {
       const overlayRoot = join(overlaysRoot, flavor, style);
       const files = await writeStyleOverlay(flavor, style, overlayRoot);
       console.log(`assembled ${flavor} overlay ${style}: ${files.length} files`);

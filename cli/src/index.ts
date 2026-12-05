@@ -17,7 +17,7 @@ import {
 } from "./prompts.ts";
 import { validateProjectName, type Flavor } from "./rename.ts";
 import { scaffold, type DbEngine, type SchemaLib } from "./scaffold.ts";
-import type { Adapter, StyleChoice } from "./template-config.ts";
+import { defaultStyleFor, type Adapter, type StyleChoice } from "./template-config.ts";
 
 interface ParsedArgs {
   flavor?: Flavor;
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
   schema ??= interactive ? await askSchemaLibrary() : "zod";
   db ??= interactive ? await askDatabase() : "sqlite";
   const adapter = await resolveAdapter(parsed.adapter, interactive);
-  style ??= interactive ? await askStyling() : "scss";
+  style ??= interactive ? await askStyling(flavor) : defaultStyleFor(flavor);
   target ??= await askDirectory(name);
 
   const targetDir = resolve(target);

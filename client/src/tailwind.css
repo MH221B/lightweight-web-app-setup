@@ -1,0 +1,78 @@
+@layer ui-sdk;
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  color-scheme: light;
+  --background: var(--app-bg, #f5f4f0);
+  --foreground: var(--app-text, #1f1d1a);
+  --card: var(--app-surface, #fffdf8);
+  --card-foreground: var(--app-text, #1f1d1a);
+  --popover: var(--app-surface, #fffdf8);
+  --popover-foreground: var(--app-text, #1f1d1a);
+  --primary: var(--app-accent, #2f5d50);
+  --primary-foreground: var(--app-accent-contrast, #f7fffb);
+  --secondary: var(--app-bg, #f5f4f0);
+  --secondary-foreground: var(--app-text, #1f1d1a);
+  --muted: var(--app-bg, #f5f4f0);
+  --muted-foreground: var(--app-muted, #605a51);
+  --accent: var(--app-bg, #f5f4f0);
+  --accent-foreground: var(--app-text, #1f1d1a);
+  --destructive: var(--app-alert, #a3331f);
+  --border: var(--app-border, #d9d2c5);
+  --input: var(--app-border, #d9d2c5);
+  --ring: var(--app-accent, #2f5d50);
+  --radius: 0.5rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  h1 {
+    @apply m-0 text-[1.75rem] font-bold tracking-[-0.01em];
+  }
+}

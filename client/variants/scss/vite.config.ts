@@ -1,11 +1,10 @@
 import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({
-  plugins: [tanstackRouter({ autoCodeSplitting: true }), react({ compiler: true }), tailwindcss()],
+  plugins: [tanstackRouter({ autoCodeSplitting: true }), react({ compiler: true })],
   resolve: {
     alias: {
       "@client": fileURLToPath(new URL("./src", import.meta.url)),

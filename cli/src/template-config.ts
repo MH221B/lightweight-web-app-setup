@@ -30,11 +30,22 @@ export const NODE_OVERLAY_SETS = [
   "node-zod-postgres",
   "node-effect-postgres",
 ] as const satisfies readonly NodeOverlaySet[];
-export const STYLE_OVERLAYS: Record<StyleChoice, string | null> = {
-  scss: null,
-  tailwind: "style-tailwind",
-  both: "style-both",
+export const STYLE_OVERLAYS: Record<Flavor, Record<StyleChoice, string | null>> = {
+  react: {
+    scss: "style-scss",
+    tailwind: "style-tailwind",
+    both: null,
+  },
+  angular: {
+    scss: null,
+    tailwind: "style-tailwind",
+    both: "style-both",
+  },
 };
+
+export function defaultStyleFor(flavor: Flavor): StyleChoice {
+  return flavor === "react" ? "both" : "scss";
+}
 
 export function overlaySetFor(
   schema: SchemaLib,

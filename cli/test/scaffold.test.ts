@@ -84,7 +84,7 @@ async function assertScaffold(
   dir: string,
   schema: SchemaLib = "zod",
   db: DbEngine = "sqlite",
-  style: StyleChoice = "scss",
+  style: StyleChoice = flavor === "react" ? "both" : "scss",
   adapter: Adapter = "fastify",
 ): Promise<void> {
   const sharedPkg = await readJson<PackageJson>(join(dir, "shared", "package.json"));
@@ -302,6 +302,47 @@ async function assertScaffold(
     const scssFiles = (await walk(join(dir, "client"))).filter((file) => file.endsWith(".scss"));
     const hasTailwindEntry =
       (await stat(join(dir, "client", "src", "tailwind.css")).catch(() => null)) !== null;
+
+    const clientRoot = join(dir, "client");
+    const notesPage = await readFile(join(clientRoot, "src", "routes", "index.tsx"), "utf8");
+    const excludedDependencies = [
+      "@ui-sdk/core",
+      "@ui-sdk/react",
+      "cn",
+      "class-variance-authority",
+      "lucide-react",
+      "tailwindcss",
+      "@tailwindcss/vite",
+      "tw-animate-css",
+      "shadcn",
+    ];
+    const shadcnPaths = ["components.json", "src/tailwind.css", "src/components/ui", "src/lib"];
+    if (style === "scss") {
+      for (const path of shadcnPaths) {
+        expect(await stat(join(clientRoot, path)).catch(() => null)).toBeNull();
+      }
+      for (const name of excludedDependencies) {
+        expect(clientPkg.dependencies?.[name]).toBeUndefined();
+        expect(clientPkg.devDependencies?.[name]).toBeUndefined();
+      }
+      expect(notesPage).not.toContain("@/components/ui/");
+    } else {
+      expect((await stat(join(clientRoot, "components.json"))).isFile()).toBe(true);
+      expect((await stat(join(clientRoot, "src", "components", "ui"))).isDirectory()).toBe(true);
+      const css = await readFile(join(clientRoot, "src", "tailwind.css"), "utf8");
+      expect(css.split("\n")[0]).toBe("@layer ui-sdk;");
+      expect(clientPkg.dependencies?.["@ui-sdk/core"]).toBe("^0.1.0-beta.24");
+      expect(clientPkg.dependencies?.["@ui-sdk/react"]).toBe("^0.1.0-beta.24");
+      for (const component of ["button", "input", "label"]) {
+        expect(notesPage).toContain(`@/components/ui/${component}`);
+      }
+      if (style === "tailwind") {
+        for (const name of ["sass", "sass-embedded"]) {
+          expect(clientPkg.dependencies?.[name]).toBeUndefined();
+          expect(clientPkg.devDependencies?.[name]).toBeUndefined();
+        }
+      }
+    }
 
     if (style === "scss") {
       expect(scssFiles.sort()).toEqual(["src/styles.scss", "src/styles/_tokens.scss"]);
@@ -1096,7 +1137,7 @@ test("keeps a user-owned stylesheet at a styling removal path", async () => {
     '@import "tailwindcss";',
   );
   expect(await readFile(join(dir, "client", "src", "routes", "__root.tsx"), "utf8")).toContain(
-    "max-w-2xl",
+    "max-w-[42rem]",
   );
   expect(await stat(join(dir, "client", "src", "styles")).catch(() => null)).toBeNull();
 });
@@ -1284,6 +1325,96 @@ for (const flavor of ["react", "angular"] as const) {
     }
   });
 }
+
+test("omitted React style matches explicit both across adapters and data choices", async () => {
+  for (const adapter of ["fastify", "node"] as const) {
+    for (const schema of ["zod", "effect"] as const) {
+      for (const db of ["sqlite", "postgres"] as const) {
+        const implicitDir = await makeTarget("react");
+        const explicitDir = await makeTarget("react");
+        const base = { flavor: "react" as const, projectName: PROJECT, schema, db, adapter };
+        const implicit = await scaffold({ ...base, targetDir: implicitDir });
+        const explicit = await scaffold({ ...base, targetDir: explicitDir, style: "both" });
+        expect(implicit.style).toBe("both");
+        expect(explicit.style).toBe("both");
+        await assertScaffold("react", implicitDir, schema, db, "both", adapter);
+        const implicitFiles = (await walk(join(implicitDir, "client"))).sort();
+        const explicitFiles = (await walk(join(explicitDir, "client"))).sort();
+        expect(implicitFiles).toEqual(explicitFiles);
+        for (const file of implicitFiles) {
+          expect(await readFile(join(implicitDir, "client", file))).toEqual(
+            await readFile(join(explicitDir, "client", file)),
+          );
+        }
+      }
+    }
+  }
+});
+
+test("omitted Angular style remains scss", async () => {
+  const dir = await makeTarget("angular");
+  const result = await scaffold({
+    flavor: "angular",
+    projectName: PROJECT,
+    targetDir: dir,
+    schema: "zod",
+    db: "sqlite",
+  });
+  expect(result.style).toBe("scss");
+  await assertScaffold("angular", dir, "zod", "sqlite", "scss");
+});
+
+test("scss overlay leaves user-owned files at removal paths intact", async () => {
+  const dir = await makeTarget("react");
+  const owned = [
+    "client/components.json",
+    "client/src/tailwind.css",
+    "client/src/components/ui/custom.tsx",
+    "client/src/lib/custom.ts",
+  ];
+  for (const path of owned) {
+    await mkdir(dirname(join(dir, path)), { recursive: true });
+    await writeFile(join(dir, path), `owned: ${path}\n`);
+  }
+  const result = await scaffold({
+    flavor: "react",
+    projectName: PROJECT,
+    targetDir: dir,
+    schema: "zod",
+    db: "sqlite",
+    style: "scss",
+  });
+  for (const path of owned) {
+    expect(await readFile(join(dir, path), "utf8")).toBe(`owned: ${path}\n`);
+  }
+  expect(result.skipped).toContain("client/components.json");
+  expect(result.skipped).toContain("client/src/tailwind.css");
+  expect(
+    await stat(join(dir, "client", "src", "components", "ui", "button.tsx")).catch(() => null),
+  ).toBeNull();
+  expect(await stat(join(dir, "client", "src", "lib", "utils.ts")).catch(() => null)).toBeNull();
+});
+
+test("non-TTY styling defaults and explicit flags follow the selected flavor", async () => {
+  for (const [flavor, flag, expected] of [
+    ["react", undefined, "both"],
+    ["react", "--scss", "scss"],
+    ["react", "--tailwind", "tailwind"],
+    ["angular", undefined, "scss"],
+  ] as const) {
+    const dir = await makeTarget(flavor);
+    const args = [CLI_ENTRY, `--${flavor}`, "--name", PROJECT, "--no-install"];
+    if (flag) args.push(flag);
+    args.push(dir);
+    const result = spawnSync("node", args, {
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, LWAPP_TEMPLATES_DIR: templatesRoot() },
+    });
+    expect(result.status).toBe(0);
+    await assertScaffold(flavor, dir, "zod", "sqlite", expected);
+  }
+});
 
 afterAll(async () => {
   await Promise.all(created.map((dir) => rm(dir, { recursive: true, force: true })));

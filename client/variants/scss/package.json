@@ -15,7 +15,6 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-cli": "1.167.46",
     "@tanstack/router-plugin": "1.168.48",
     "@types/react": "19.3.0",
@@ -23,7 +22,6 @@
     "@vitejs/plugin-react": "6.1.2",
     "oxc-transform-react": "0.156.0",
     "sass-embedded": "1.108.2",
-    "tailwindcss": "4.3.5",
     "vite-plus": "1.7.0"
   }
 }

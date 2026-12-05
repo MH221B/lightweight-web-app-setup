@@ -13,9 +13,13 @@ export const OPTIONS = [
   { flags: "--effect", description: "Validate with Effect Schema", group: "schema" },
   { flags: "--sqlite", description: "Store data in SQLite (default)", group: "database" },
   { flags: "--postgres", description: "Store data in PostgreSQL", group: "database" },
-  { flags: "--scss", description: "Style with SCSS (default)", group: "styling" },
+  { flags: "--scss", description: "Style with SCSS (Angular default)", group: "styling" },
   { flags: "--tailwind", description: "Style with Tailwind CSS", group: "styling" },
-  { flags: "--both", description: "Use SCSS and Tailwind CSS together", group: "styling" },
+  {
+    flags: "--both",
+    description: "Use SCSS and Tailwind CSS together (React default, with shadcn/ui)",
+    group: "styling",
+  },
   {
     flags: "--node-adapter",
     description: "Use the Nest Node adapter instead of Fastify",

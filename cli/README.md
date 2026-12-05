@@ -7,7 +7,7 @@ Scaffold a fresh Bun monorepo from the lightweight web app starter. Choose a cli
 - **Validation:** Zod (default) or Effect Schema. Both speak Standard Schema through the shared oRPC contract, so client code is identical.
 - **Database:** SQLite (default) or PostgreSQL. Clients are unaffected; storage is server-side only.
 - **Server adapter:** Fastify 5.12.8 on NestJS 12.6.3 (default) or the opt-in Nest Node adapter (`--node-adapter`).
-- **Styling:** SCSS (default), Tailwind CSS, or both.
+- **Styling:** React defaults to SCSS and Tailwind CSS with shadcn/ui; Angular defaults to SCSS. Either flavor can select SCSS, Tailwind CSS, or both.
 
 Both flavors sit against the same NestJS API — Fastify by default, or the opt-in Nest Node adapter — with the oRPC v1 contract and Drizzle schema, on SQLite by default or PostgreSQL when selected.
 
@@ -34,7 +34,7 @@ npx lwapp --angular --both my-app
 npx lwapp --react --no-install my-app
 ```
 
-A non-TTY run missing `--react`/`--angular` or the target directory exits with this recipe instead of silently choosing a framework. The project name defaults to the resolved target directory's basename; use `--name <name>` to override it, including when the directory name is not a valid project name. `--zod`, `--sqlite`, and `--scss` are the unattended defaults; the server adapter defaults to Fastify unless `--node-adapter` is passed.
+A non-TTY run missing `--react`/`--angular` or the target directory exits with this recipe instead of silently choosing a framework. The project name defaults to the resolved target directory's basename; use `--name <name>` to override it, including when the directory name is not a valid project name. `--zod` and `--sqlite` are unattended defaults; styling defaults to `--both` for React and `--scss` for Angular. The server adapter defaults to Fastify unless `--node-adapter` is passed.
 
 ### Flags
 
@@ -47,9 +47,9 @@ A non-TTY run missing `--react`/`--angular` or the target directory exits with t
 | `--sqlite`        | Store data in SQLite (the unattended default)                     |
 | `--postgres`      | Store data in PostgreSQL                                          |
 | `--node-adapter`  | Use the Nest Node adapter instead of Fastify                      |
-| `--scss`          | Style with SCSS (the unattended default)                          |
-| `--tailwind`      | Style with Tailwind CSS                                           |
-| `--both`          | Use SCSS and Tailwind CSS together                                |
+| `--scss`          | Style with SCSS (Angular default; no shadcn/ui in React)          |
+| `--tailwind`      | Style with Tailwind CSS (with shadcn/ui in React)                 |
+| `--both`          | Use SCSS and Tailwind CSS (React default; with shadcn/ui)         |
 | `--name <name>`   | Project and npm package name (lowercase letters, digits, hyphens) |
 | `--no-install`    | Skip `bun install` and the database migration                     |
 | `-h`, `--help`    | Show usage                                                        |
@@ -57,7 +57,7 @@ A non-TTY run missing `--react`/`--angular` or the target directory exits with t
 
 ## Templates and overlays
 
-`cli/templates/<flavor>/` is the default tree: Zod on SQLite with SCSS. Up to two overlay sets apply per scaffold — one composed server set (schema/database, optionally with the Node adapter), then one styling set:
+`cli/templates/<flavor>/` is the default tree: Zod on SQLite, with SCSS and Tailwind CSS plus shadcn/ui for React, or SCSS for Angular. Up to two overlay sets apply per scaffold — one composed server set (schema/database, optionally with the Node adapter), then one styling set:
 
 - `cli/overlays/<flavor>/effect-sqlite/` — the Effect Schema files.
 - `cli/overlays/<flavor>/zod-postgres/` — the PostgreSQL client, tables, service, entry, env, committed `drizzle-pg/` history, canonical PostgreSQL tests, and `removals.json`.
@@ -66,8 +66,10 @@ A non-TTY run missing `--react`/`--angular` or the target directory exits with t
 - `cli/overlays/<flavor>/node-effect-sqlite/` — the Nest Node adapter on Effect Schema and SQLite.
 - `cli/overlays/<flavor>/node-zod-postgres/` — the Nest Node adapter on Zod and PostgreSQL, including the `drizzle-pg/` history.
 - `cli/overlays/<flavor>/node-effect-postgres/` — the Nest Node adapter on Effect Schema and PostgreSQL.
-- `cli/overlays/<flavor>/style-tailwind/` — the Tailwind manifest, the Vite plugin (React) or `.postcssrc.json` (Angular), `tailwind.css`, and the utility-class route or component files, plus `removals.json` for the SCSS files it replaces.
-- `cli/overlays/<flavor>/style-both/` — the same files keeping the SCSS entry and component styles, with an empty `removals.json`.
+- `cli/overlays/react/style-scss/` — the plain SCSS React files and removals for Tailwind and shadcn/ui files.
+- `cli/overlays/react/style-tailwind/` — the React manifest and entry without SCSS, plus removals for SCSS files.
+- `cli/overlays/angular/style-tailwind/` — the Tailwind manifest, `.postcssrc.json`, `tailwind.css`, utility-class components, and removals for SCSS files.
+- `cli/overlays/angular/style-both/` — the Angular Tailwind files while keeping the SCSS entry and component styles, with an empty `removals.json`.
 
 The `node-*` sets are composed at generation time from the matching schema/database set plus the Node adapter inputs: `app.ts` and `hosting.ts` are replaced, the server manifest is transformed to `@nestjs/platform-node` and `compression`, and the README and diagram are rewritten. Selecting `--node-adapter` uses one of these sets instead of the Fastify schema/database set; it does not layer a third overlay.
 

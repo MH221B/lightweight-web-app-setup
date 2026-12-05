@@ -2,6 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { createNote, fetchNotes } from "@shared/api";
 import { NOTE_MAX_LENGTH } from "@shared/notes.contract";
 
@@ -38,12 +41,17 @@ function NotesPage() {
   }
 
   return (
-    <section className="panel">
-      <h2>Notes</h2>
+    <section className="panel mt-4 rounded-lg border border-border bg-card p-4">
+      <h2 className="mb-3 text-xl font-semibold">Notes</h2>
 
-      <form className="note-form" onSubmit={submit}>
-        <label htmlFor="note">New note</label>
-        <input
+      <form
+        className="note-form grid grid-cols-1 items-end gap-2 min-[40rem]:grid-cols-[minmax(0,1fr)_auto]"
+        onSubmit={submit}
+      >
+        <Label className="min-[40rem]:col-span-2" htmlFor="note">
+          New note
+        </Label>
+        <Input
           id="note"
           name="note"
           value={text}
@@ -52,28 +60,35 @@ function NotesPage() {
           maxLength={NOTE_MAX_LENGTH}
           required
         />
-        <button type="submit" disabled={create.isPending}>
+        <Button type="submit" disabled={create.isPending} focusableWhenDisabled>
           {create.isPending ? "Saving..." : "Add note"}
-        </button>
+        </Button>
       </form>
 
       {create.isError ? (
-        <p className="status status--error" role="alert">
+        <p className="status status--error mt-3 text-sm text-destructive" role="alert">
           {create.error.message}
         </p>
       ) : null}
 
-      {notes.isPending ? <p className="status">Loading notes...</p> : null}
+      {notes.isPending ? (
+        <p className="status mt-3 text-sm text-muted-foreground">Loading notes...</p>
+      ) : null}
       {notes.isError ? (
-        <p className="status status--error" role="alert">
+        <p className="status status--error mt-3 text-sm text-destructive" role="alert">
           {notes.error.message}
         </p>
       ) : null}
-      {notes.data?.length === 0 ? <p className="status">No notes yet.</p> : null}
+      {notes.data?.length === 0 ? (
+        <p className="status mt-3 text-sm text-muted-foreground">No notes yet.</p>
+      ) : null}
 
-      <ul className="note-list">
+      <ul className="note-list mt-4 grid list-none gap-2 p-0">
         {notes.data?.map((note) => (
-          <li className="note" key={note.id}>
+          <li
+            className="note rounded-lg border border-border border-l-[3px] border-l-primary bg-background px-3 py-2 [overflow-wrap:anywhere]"
+            key={note.id}
+          >
             {note.text}
           </li>
         ))}

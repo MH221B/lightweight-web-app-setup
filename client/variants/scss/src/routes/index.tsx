@@ -38,18 +38,12 @@ function NotesPage() {
   }
 
   return (
-    <section className="mt-4 rounded-lg border border-line bg-surface p-4">
-      <h2 className="mb-3 text-xl font-semibold">Notes</h2>
+    <section className="panel">
+      <h2>Notes</h2>
 
-      <form
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 max-[40rem]:grid-cols-1"
-        onSubmit={submit}
-      >
-        <label className="col-span-full text-sm text-muted" htmlFor="note">
-          New note
-        </label>
+      <form className="note-form" onSubmit={submit}>
+        <label htmlFor="note">New note</label>
         <input
-          className="min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           id="note"
           name="note"
           value={text}
@@ -58,35 +52,28 @@ function NotesPage() {
           maxLength={NOTE_MAX_LENGTH}
           required
         />
-        <button
-          className="cursor-pointer rounded-lg bg-accent px-3 py-2 font-semibold text-accent-ink hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-progress disabled:opacity-70 max-[40rem]:w-full"
-          type="submit"
-          disabled={create.isPending}
-        >
+        <button type="submit" disabled={create.isPending}>
           {create.isPending ? "Saving..." : "Add note"}
         </button>
       </form>
 
       {create.isError ? (
-        <p className="mt-3 text-sm text-alert" role="alert">
+        <p className="status status--error" role="alert">
           {create.error.message}
         </p>
       ) : null}
 
-      {notes.isPending ? <p className="mt-3 text-sm text-muted">Loading notes...</p> : null}
+      {notes.isPending ? <p className="status">Loading notes...</p> : null}
       {notes.isError ? (
-        <p className="mt-3 text-sm text-alert" role="alert">
+        <p className="status status--error" role="alert">
           {notes.error.message}
         </p>
       ) : null}
-      {notes.data?.length === 0 ? <p className="mt-3 text-sm text-muted">No notes yet.</p> : null}
+      {notes.data?.length === 0 ? <p className="status">No notes yet.</p> : null}
 
-      <ul className="mt-4 grid list-none gap-2 p-0">
+      <ul className="note-list">
         {notes.data?.map((note) => (
-          <li
-            className="rounded-lg border border-line border-l-[3px] border-l-accent bg-page px-3 py-2 [overflow-wrap:anywhere]"
-            key={note.id}
-          >
+          <li className="note" key={note.id}>
             {note.text}
           </li>
         ))}

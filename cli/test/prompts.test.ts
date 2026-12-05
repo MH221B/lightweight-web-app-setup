@@ -15,7 +15,9 @@ test("prompts offer their documented defaults and choices", async () => {
   const { askAdapter, askDatabase, askStyling } = await import("../src/prompts.ts");
   await askDatabase();
   await askAdapter();
-  await askStyling();
+  await askStyling("react");
+  const reactStyling = captured["Styling:"] ?? {};
+  await askStyling("angular");
 
   const database = captured["Database:"] ?? {};
   expect(database["default"]).toBe("sqlite");
@@ -32,6 +34,12 @@ test("prompts offer their documented defaults and choices", async () => {
   expect(adapterChoices[0]?.name).toContain("Fastify");
   expect(adapterChoices[0]?.name).toContain("default");
   expect(adapterChoices[1]?.name).toContain("Node");
+
+  expect(reactStyling["default"]).toBe("both");
+  const reactChoices = reactStyling["choices"] as Array<{ name: string; value: string }>;
+  expect(reactChoices.map((choice) => choice.value)).toEqual(["both", "tailwind", "scss"]);
+  expect(reactChoices[0]?.name).toContain("default");
+  expect(reactChoices[0]?.name).toContain("shadcn/ui");
 
   const styling = captured["Styling:"] ?? {};
   expect(styling["default"]).toBe("scss");
