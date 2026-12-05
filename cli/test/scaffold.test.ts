@@ -214,7 +214,8 @@ async function assertScaffold(
       : db === "postgres"
         ? "cli/scripts/assets/architecture.postgres.png"
         : "architecture.png";
-  expect(readme).toContain("](architecture.png)");
+  const imageUrl = `https://cdn.jsdelivr.net/gh/MH221B/lightweight-web-app-setup@71a5f41a464181ef82be103a47a1f77be0dab3f9/${pngSource}`;
+  expect(readme).toContain(`](${imageUrl})`);
   expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   expect(png).toEqual(await readFile(join(REPO_ROOT, pngSource)));
   const databaseLabel = db === "postgres" ? "PostgreSQL" : "SQLite";

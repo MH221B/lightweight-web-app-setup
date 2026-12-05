@@ -33,6 +33,10 @@ interface PackageJson {
 }
 
 const FLAVORS: Flavor[] = ["react", "angular"];
+const DIAGRAM_URL =
+  "https://cdn.jsdelivr.net/gh/MH221B/lightweight-web-app-setup@71a5f41a464181ef82be103a47a1f77be0dab3f9";
+const DEFAULT_DIAGRAM = `${DIAGRAM_URL}/architecture.png`;
+const PG_DIAGRAM = `${DIAGRAM_URL}/cli/scripts/assets/architecture.postgres.png`;
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI_ROOT = join(REPO_ROOT, "cli");
 const TEMPLATES_ROOT = join(CLI_ROOT, "templates");
@@ -197,7 +201,7 @@ const README_SECTIONS: Record<Flavor, Array<{ heading: string; body: string | nu
 - **Shared data layer:** an oRPC v1 contract and framework-free oRPC fetch helpers in \`shared/\`. Zod validates request bodies; the client and the server use the same route and response types.
 - **Data:** Effect handles storage errors; Drizzle accesses SQLite through \`bun:sqlite\`.
 
-![Notes request flow: the React client shares an oRPC v1 contract with the NestJS controller, which calls a service backed by Drizzle and SQLite.](architecture.png)`,
+![Notes request flow: the React client shares an oRPC v1 contract with the NestJS controller, which calls a service backed by Drizzle and SQLite.](${DEFAULT_DIAGRAM})`,
     },
     {
       heading: "Develop",
@@ -308,7 +312,7 @@ To rename rather than remove, replace \`Notes\` and \`notes\` consistently acros
 - \`shared/\` — \`notes.meta.ts\`, the oRPC v1 API contract, and the framework-free oRPC client the client imports
 - \`server/data/\` — persistent SQLite files (ignored)
 
-The diagram sources are [\`architecture.mmd\`](architecture.mmd) and [\`architecture.svg\`](architecture.svg); the README uses [\`architecture.png\`](architecture.png).`,
+The diagram sources are [\`architecture.mmd\`](architecture.mmd) and [\`architecture.svg\`](architecture.svg); a local PNG copy is in [\`architecture.png\`](architecture.png).`,
     },
     {
       heading: "Verification",
@@ -354,7 +358,7 @@ Manual browser checks (when a browser is available): open <http://localhost:5173
 - **Shared data layer:** an oRPC v1 contract and framework-free oRPC fetch helpers in \`shared/\`. Zod validates request bodies; the client and the server use the same route and response types.
 - **Data:** Effect handles storage errors; Drizzle accesses SQLite through \`bun:sqlite\`.
 
-![Notes request flow: the Angular client shares an oRPC v1 contract with the NestJS controller, which calls a service backed by Drizzle and SQLite.](architecture.png)`,
+![Notes request flow: the Angular client shares an oRPC v1 contract with the NestJS controller, which calls a service backed by Drizzle and SQLite.](${DEFAULT_DIAGRAM})`,
     },
     {
       heading: "Develop",
@@ -476,7 +480,7 @@ To rename rather than remove, replace \`Notes\` and \`notes\` consistently acros
 - \`shared/\` — \`notes.meta.ts\`, the oRPC v1 API contract, and the framework-free oRPC client the client imports
 - \`server/data/\` — persistent SQLite files (ignored)
 
-The diagram sources are [\`architecture.mmd\`](architecture.mmd) and [\`architecture.svg\`](architecture.svg); the README uses [\`architecture.png\`](architecture.png).`,
+The diagram sources are [\`architecture.mmd\`](architecture.mmd) and [\`architecture.svg\`](architecture.svg); a local PNG copy is in [\`architecture.png\`](architecture.png).`,
     },
     {
       heading: "Verification",
@@ -954,8 +958,8 @@ const PG_README_EDITS: Array<[string, string]> = [
     "- **Data:** Effect handles storage errors; Drizzle accesses PostgreSQL through `postgres.js`.",
   ],
   [
-    "which calls a service backed by Drizzle and SQLite.](architecture.png)",
-    "which calls a service backed by Drizzle and PostgreSQL.](architecture.png)",
+    `which calls a service backed by Drizzle and SQLite.](${DEFAULT_DIAGRAM})`,
+    `which calls a service backed by Drizzle and PostgreSQL.](${PG_DIAGRAM})`,
   ],
   [
     "Server tests use `bun:test` on purpose: they exercise the NestJS/Fastify app against an in-memory `bun:sqlite` database through the checked-in Drizzle migration. `bun run test` delegates to `bun test` in `server/`.",
@@ -1459,6 +1463,13 @@ async function writeNodeOverlay(
   await writeFile(readmeFile, readme);
 
   const database = set.endsWith("postgres") ? "postgres" : "sqlite";
+  readme = replaceOnce(
+    readme,
+    database === "postgres" ? PG_DIAGRAM : DEFAULT_DIAGRAM,
+    `${DIAGRAM_URL}/cli/scripts/assets/architecture.node-${database}.png`,
+    `README.md node diagram (${flavor})`,
+  );
+  await writeFile(readmeFile, readme);
   await writeOverlayFile(
     outRoot,
     "architecture.mmd",
