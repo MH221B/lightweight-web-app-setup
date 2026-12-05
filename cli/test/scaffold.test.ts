@@ -207,6 +207,16 @@ async function assertScaffold(
   // selected database. The svg is generated from the mmd, so check both.
   const diagramSource = await readFile(join(dir, "architecture.mmd"), "utf8");
   const diagram = await readFile(join(dir, "architecture.svg"), "utf8");
+  const png = await readFile(join(dir, "architecture.png"));
+  const pngSource =
+    adapter === "node"
+      ? `cli/scripts/assets/architecture.node-${db}.png`
+      : db === "postgres"
+        ? "cli/scripts/assets/architecture.postgres.png"
+        : "architecture.png";
+  expect(readme).toContain("](architecture.png)");
+  expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  expect(png).toEqual(await readFile(join(REPO_ROOT, pngSource)));
   const databaseLabel = db === "postgres" ? "PostgreSQL" : "SQLite";
   const otherDatabaseLabel = db === "postgres" ? "SQLite" : "PostgreSQL";
   for (const text of [diagramSource, diagram]) {
@@ -471,6 +481,7 @@ async function assertScaffold(
   }
 
   for (const file of await walk(dir)) {
+    if (file.endsWith(".png")) continue;
     const text = await readFile(join(dir, file), "utf8");
     expect({ file, cr: text.includes("\r") }).toEqual({ file, cr: false });
     expect({ file, starter: text.includes("lightweight-web-app-starter") }).toEqual({

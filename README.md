@@ -17,7 +17,7 @@ npx lwapp my-app
 - **Shared data layer:** an oRPC v1 contract and framework-free oRPC fetch helpers in `shared/`. Zod validates request bodies; both clients and the server use the same route and response types.
 - **Data:** Effect handles storage errors; Drizzle accesses SQLite through `bun:sqlite`. A PostgreSQL twin (`postgres.js` + Drizzle's `postgres-js` adapter) lives under `server/src/variants/postgres/` and scaffolds with `--postgres`.
 
-![Notes request flow: the React and Angular clients share an oRPC v1 contract with the NestJS controller, which calls a service backed by Drizzle and SQLite.](architecture.svg)
+![Notes request flow: the React and Angular clients share an oRPC v1 contract with the NestJS controller, which calls a service backed by Drizzle and SQLite.](architecture.png)
 
 ## Styling
 
@@ -182,4 +182,4 @@ To rename rather than remove, replace `Notes` and `notes` consistently across th
 - [`cli/`](cli/README.md) — the `lwapp` scaffolder and its tests
 - `server/data/` — persistent SQLite files (ignored)
 
-The diagram source is [`architecture.mmd`](architecture.mmd); the README uses [`architecture.svg`](architecture.svg).
+The diagram sources are [`architecture.mmd`](architecture.mmd) and [`architecture.svg`](architecture.svg); the README uses [`architecture.png`](architecture.png).
