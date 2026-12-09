@@ -12,9 +12,11 @@ test("prompts offer their documented defaults and choices", async () => {
     confirm: async () => false,
   }));
 
-  const { askAdapter, askDatabase, askStyling } = await import("../src/prompts.ts");
+  const { askAdapter, askDatabase, askErrorStrategy, askStyling } =
+    await import("../src/prompts.ts");
   await askDatabase();
   await askAdapter();
+  await askErrorStrategy();
   await askStyling("react");
   const reactStyling = captured["Styling:"] ?? {};
   await askStyling("angular");
@@ -34,6 +36,14 @@ test("prompts offer their documented defaults and choices", async () => {
   expect(adapterChoices[0]?.name).toContain("Fastify");
   expect(adapterChoices[0]?.name).toContain("default");
   expect(adapterChoices[1]?.name).toContain("Node");
+
+  const errorStrategy = captured["Error handling:"] ?? {};
+  expect(errorStrategy["default"]).toBe("effect");
+  const errorChoices = errorStrategy["choices"] as Array<{ name: string; value: string }>;
+  expect(errorChoices.map((choice) => choice.value)).toEqual(["effect", "plain"]);
+  expect(errorChoices[0]?.name).toContain("Effect");
+  expect(errorChoices[0]?.name).toContain("default");
+  expect(errorChoices[1]?.name).toContain("Plain");
 
   expect(reactStyling["default"]).toBe("both");
   const reactChoices = reactStyling["choices"] as Array<{ name: string; value: string }>;
@@ -67,5 +77,23 @@ test("adapter resolver applies the flag and interactive defaults without prompti
   expect(await resolveAdapter("fastify", true, prompt)).toBe("fastify");
   expect(prompts).toBe(0);
   expect(await resolveAdapter(undefined, true, prompt)).toBe("node");
+  expect(prompts).toBe(1);
+});
+
+test("error-strategy resolver applies the flag and Effect default without prompting", async () => {
+  const { resolveErrorStrategy } = await import("../src/prompts.ts");
+  let prompts = 0;
+  const prompt = async () => {
+    prompts += 1;
+    return "plain" as const;
+  };
+
+  expect(await resolveErrorStrategy(undefined, false, prompt)).toBe("effect");
+  expect(prompts).toBe(0);
+  expect(await resolveErrorStrategy("plain", false, prompt)).toBe("plain");
+  expect(prompts).toBe(0);
+  expect(await resolveErrorStrategy("effect", true, prompt)).toBe("effect");
+  expect(prompts).toBe(0);
+  expect(await resolveErrorStrategy(undefined, true, prompt)).toBe("plain");
   expect(prompts).toBe(1);
 });

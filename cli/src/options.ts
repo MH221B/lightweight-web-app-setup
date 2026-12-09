@@ -25,6 +25,10 @@ export const OPTIONS = [
     description: "Use the Nest Node adapter instead of Fastify",
   },
   {
+    flags: "--plain-errors",
+    description: "Handle storage errors with plain TypeScript instead of Effect (schema unchanged)",
+  },
+  {
     flags: "--name <name>",
     description: "Project and npm package name (defaults to target directory without a TTY)",
   },
@@ -37,6 +41,7 @@ const examples = [
   "npx lwapp --react my-app",
   "npx lwapp --angular my-app",
   "npx lwapp --react --effect my-app",
+  "npx lwapp --react --effect --plain-errors my-app",
   "npx lwapp --react --postgres my-app",
   "npx lwapp --react --tailwind my-app",
 ];

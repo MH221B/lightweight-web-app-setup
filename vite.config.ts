@@ -18,6 +18,7 @@ export default defineConfig({
       "cli/node-adapter/**",
       "cli/templates/**",
       "cli/overlays/**",
+      "cli/plain-errors/**",
       "client/dist/**",
       "client-angular/**",
       "client/variants/**",

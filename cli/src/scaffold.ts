@@ -6,12 +6,14 @@ import {
   STYLE_OVERLAYS,
   defaultStyleFor,
   overlaySetFor,
+  plainOverlayFor,
   type Adapter,
   type DbEngine,
+  type ErrorStrategy,
   type SchemaLib,
   type StyleChoice,
 } from "./template-config.ts";
-export type { DbEngine, SchemaLib, StyleChoice } from "./template-config.ts";
+export type { DbEngine, ErrorStrategy, SchemaLib, StyleChoice } from "./template-config.ts";
 import {
   findLeftovers,
   humanize,
@@ -26,6 +28,125 @@ const DOTFILE_NAMES = Object.fromEntries(
 );
 const STARTER_LICENSE = "LICENSE";
 const THIRD_PARTY_NOTICES = "THIRD_PARTY_NOTICES.md";
+
+interface PackageJson {
+  dependencies?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+async function readJson<T>(file: string): Promise<T> {
+  return JSON.parse(await readFile(file, "utf8")) as T;
+}
+
+async function writeJson(file: string, value: unknown): Promise<void> {
+  await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function replaceOnceInFile(text: string, find: string, replacement: string, where: string): string {
+  const count = text.split(find).length - 1;
+  if (count !== 1) {
+    throw new Error(`Plain errors: expected exactly one ${where} in README.md, found ${count}`);
+  }
+  return text.replace(find, replacement);
+}
+
+const DIAGRAM_IMAGE =
+  /\]\(https:\/\/cdn\.jsdelivr\.net\/gh\/MH221B\/lightweight-web-app-setup@[0-9a-f]+\/(?:cli\/scripts\/assets\/)?architecture(?:\.node-(?:sqlite|postgres)|\.postgres)?\.png\)/g;
+
+function replaceDiagramImage(text: string): string {
+  const count = text.match(DIAGRAM_IMAGE)?.length ?? 0;
+  if (count !== 1) {
+    throw new Error(
+      `Plain errors: expected exactly one diagram image in README.md, found ${count}`,
+    );
+  }
+  return text.replace(DIAGRAM_IMAGE, "](architecture.png)");
+}
+
+async function transformPlainManifests(
+  targetDir: string,
+  written: string[],
+  schema: SchemaLib,
+): Promise<void> {
+  const serverFile = join(targetDir, "server", "package.json");
+  if (!written.includes("server/package.json")) {
+    throw new Error("Plain errors: expected to write server/package.json");
+  }
+  const server = await readJson<PackageJson>(serverFile);
+  const serverDependencies = server.dependencies;
+  if (typeof serverDependencies?.effect !== "string") {
+    throw new Error("Plain errors: server/package.json is missing its effect dependency");
+  }
+
+  if (schema === "effect") {
+    if (!written.includes("shared/package.json")) {
+      throw new Error("Plain errors: expected to write shared/package.json");
+    }
+    const shared = await readJson<PackageJson>(join(targetDir, "shared", "package.json"));
+    if (typeof shared.dependencies?.effect !== "string") {
+      throw new Error("Plain errors: shared/package.json is missing its effect dependency");
+    }
+    return;
+  }
+
+  delete serverDependencies.effect;
+  await writeJson(serverFile, server);
+
+  const sharedFile = join(targetDir, "shared", "package.json");
+  if (!written.includes("shared/package.json")) return;
+  const shared = await readJson<PackageJson>(sharedFile);
+  if (shared.dependencies && "effect" in shared.dependencies) {
+    delete shared.dependencies.effect;
+    await writeJson(sharedFile, shared);
+  }
+}
+
+async function transformPlainReadme(
+  targetDir: string,
+  written: string[],
+  skipped: string[],
+  schema: SchemaLib,
+  db: DbEngine,
+): Promise<void> {
+  if (skipped.includes("README.md")) return;
+  if (!written.includes("README.md")) {
+    throw new Error("Plain errors: expected to write README.md");
+  }
+  const file = join(targetDir, "README.md");
+  let text = await readFile(file, "utf8");
+  text = replaceOnceInFile(
+    text,
+    "Effect handles storage errors",
+    "Plain TypeScript errors are caught by the Notes controller",
+    "storage-error sentence",
+  );
+  if (schema === "zod") {
+    text = replaceOnceInFile(text, "oRPC v1, Effect, Zod,", "oRPC v1, Zod,", "layout stack line");
+  }
+  text = replaceOnceInFile(
+    text,
+    "- `server/test/notes.test.ts`\n",
+    "- `server/test/notes.test.ts`\n- `server/test/plain-errors.test.ts`\n",
+    "Notes test removal bullet",
+  );
+  text = replaceDiagramImage(text);
+  text = replaceOnceInFile(text, "`25 pass`", "`26 pass`", "verification count");
+  if (db === "postgres") {
+    text = replaceOnceInFile(text, "`7 pass`", "`8 pass`", "PostgreSQL skip count");
+  }
+  await writeFile(file, text);
+}
+
+async function transformPlainProject(
+  targetDir: string,
+  written: string[],
+  skipped: string[],
+  schema: SchemaLib,
+  db: DbEngine,
+): Promise<void> {
+  await transformPlainManifests(targetDir, written, schema);
+  await transformPlainReadme(targetDir, written, skipped, schema, db);
+}
 
 function thirdPartyNotices(license: string): string {
   return [
@@ -133,6 +254,7 @@ export interface ScaffoldOptions {
   db: DbEngine;
   style?: StyleChoice;
   adapter?: Adapter;
+  errorStrategy?: ErrorStrategy;
 }
 
 export interface ScaffoldResult {
@@ -144,6 +266,7 @@ export interface ScaffoldResult {
   db: DbEngine;
   style: StyleChoice;
   adapter: Adapter;
+  errorStrategy: ErrorStrategy;
   skipped: string[];
   removed: string[];
 }
@@ -263,6 +386,7 @@ function parentPath(path: string): string {
 export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const style = options.style ?? defaultStyleFor(options.flavor);
   const adapter = options.adapter ?? "fastify";
+  const errorStrategy = options.errorStrategy ?? "effect";
   const combos = adapter === "node" ? NODE_COMBOS : COMBOS;
   if (
     !combos.some(
@@ -291,6 +415,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
   const overlaySets: string[] = [];
   if (set !== null) overlaySets.push(set);
   if (styleOverlay !== null) overlaySets.push(styleOverlay);
+  if (errorStrategy === "plain") overlaySets.push(plainOverlayFor(options.db, adapter));
   const overlays: Array<{ dir: string; removals: string[] }> = [];
   for (const overlaySet of overlaySets) {
     const overlayDir = join(dirname(templatesDir), "overlays", options.flavor, overlaySet);
@@ -303,6 +428,15 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     overlays.push({ dir: overlayDir, removals: await readRemovals(overlayDir) });
   }
   const targetDir = resolve(options.targetDir);
+  if (errorStrategy === "plain") {
+    for (const path of ["server/package.json", "shared/package.json"]) {
+      const existing = await stat(join(targetDir, path)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (existing) throw new Error(`Cannot scaffold plain errors over an existing ${path}`);
+    }
+  }
   if (set === null || set === "node-zod-sqlite") {
     for (const path of ["server/src/env.ts", "shared/notes.contract.ts"]) {
       const existing = await stat(join(targetDir, path)).catch((error: NodeJS.ErrnoException) => {
@@ -322,6 +456,10 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     // Removals first: each overlay frees its own paths before writing.
     removed.push(...(await applyRemovals(overlay.removals, targetDir, written)));
     await copyTree(overlay.dir, targetDir, written, skipped, true);
+  }
+
+  if (errorStrategy === "plain") {
+    await transformPlainProject(targetDir, written, skipped, options.schema, options.db);
   }
 
   await preserveStarterNotice(templateDir, targetDir, written, skipped);
@@ -357,6 +495,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     db: options.db,
     style: style,
     adapter,
+    errorStrategy,
     skipped: skipped,
     removed: removed,
   };

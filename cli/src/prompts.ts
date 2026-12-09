@@ -1,6 +1,6 @@
 import { confirm, input, select } from "@inquirer/prompts";
 import { validateProjectName } from "./rename.ts";
-import type { DbEngine, SchemaLib } from "./scaffold.ts";
+import type { DbEngine, ErrorStrategy, SchemaLib } from "./scaffold.ts";
 import { defaultStyleFor, type Adapter, type Flavor, type StyleChoice } from "./template-config.ts";
 
 export async function askProjectName(): Promise<string> {
@@ -65,6 +65,27 @@ export async function resolveAdapter(
 ): Promise<Adapter> {
   if (adapter !== undefined) return adapter;
   if (!interactive) return "fastify";
+  return prompt();
+}
+
+export async function askErrorStrategy(): Promise<ErrorStrategy> {
+  return select<ErrorStrategy>({
+    message: "Error handling:",
+    default: "effect",
+    choices: [
+      { name: "Effect — default", value: "effect" },
+      { name: "Plain TypeScript errors", value: "plain" },
+    ],
+  });
+}
+
+export async function resolveErrorStrategy(
+  errorStrategy: ErrorStrategy | undefined,
+  interactive: boolean,
+  prompt: () => Promise<ErrorStrategy> = askErrorStrategy,
+): Promise<ErrorStrategy> {
+  if (errorStrategy !== undefined) return errorStrategy;
+  if (!interactive) return "effect";
   return prompt();
 }
 

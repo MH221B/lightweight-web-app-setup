@@ -64,6 +64,8 @@ Expected: `bun run check` (format, lint, typecheck, angular-eslint) and `bun run
 
 The default server and its generated Fastify baseline are gate-tested on NestJS 12.6.3 with Fastify 5.12.8. The opt-in `--node-adapter` scaffold runs the same server suite on the Nest Node adapter. CI has a dedicated five-entry Node matrix — React with Zod/Effect × SQLite/PostgreSQL, plus Angular with Zod/SQLite — that runs `bun install`, `bun run check`, and `bun run test`, with the PostgreSQL 17 service and `DATABASE_URL` only on PostgreSQL entries. Counts are unchanged from the default suite: `38 pass`, `24 skip` locally and `56 pass` with `DATABASE_URL`.
 
+CI also has one `plain` matrix job covering every server combination with React's default `both` styling: schema Zod/Effect × database SQLite/PostgreSQL × adapter Fastify/Node, eight entries in total. Each entry scaffolds with `--plain-errors` and `--no-install`, installs the generated project, then runs `bun run check` and `bun run test`; PostgreSQL entries use the PostgreSQL 17 service and `DATABASE_URL` exactly as the existing scaffold job does. Every plain SQLite suite reports `26 pass` with no skips; PostgreSQL entries report `26 pass` with `DATABASE_URL` set, or `8 pass`, `24 skip` without it. CI requires the full suites to pass without skips.
+
 Production check:
 
 ```bash

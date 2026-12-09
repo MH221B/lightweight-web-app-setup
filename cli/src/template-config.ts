@@ -10,6 +10,18 @@ export type SchemaLib = "zod" | "effect";
 export type DbEngine = "sqlite" | "postgres";
 export type StyleChoice = "scss" | "tailwind" | "both";
 export type Adapter = "fastify" | "node";
+export type ErrorStrategy = "effect" | "plain";
+export type PlainOverlaySet =
+  | "plain-fastify-sqlite"
+  | "plain-fastify-postgres"
+  | "plain-node-sqlite"
+  | "plain-node-postgres";
+export const PLAIN_OVERLAY_SETS = [
+  "plain-fastify-sqlite",
+  "plain-fastify-postgres",
+  "plain-node-sqlite",
+  "plain-node-postgres",
+] as const satisfies readonly PlainOverlaySet[];
 export const CLIENT_DIR: Record<Flavor, string> = { react: "client", angular: "client-angular" };
 export const ADAPTER_DEPS = {
   nest: "12.6.3",
@@ -55,4 +67,8 @@ export function overlaySetFor(
   if (adapter === "node") return `node-${schema}-${db}`;
   if (db === "postgres") return schema === "effect" ? "effect-postgres" : "zod-postgres";
   return schema === "effect" ? "effect-sqlite" : null;
+}
+
+export function plainOverlayFor(db: DbEngine, adapter: Adapter = "fastify"): PlainOverlaySet {
+  return `plain-${adapter}-${db}`;
 }

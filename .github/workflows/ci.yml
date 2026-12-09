@@ -252,6 +252,80 @@ jobs:
           ! grep -Eq '^ *[1-9][0-9]* fail' node-summary.log
           grep -Eq '^ *25 pass' node-summary.log
           ! grep -Eq '^ *[1-9][0-9]* skip' node-summary.log
+  # One eight-entry matrix covers every plain server combination. React's
+  # default `both` styling exercises the composed client without multiplying
+  # jobs; the scaffold tests cover Angular and the other styles.
+  plain:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    strategy:
+      fail-fast: false
+      matrix:
+        schema: [zod, effect]
+        db: [sqlite, postgres]
+        adapter: [fastify, node]
+    env:
+      # The service supplies server coordinates for PostgreSQL entries only;
+      # each generated suite creates and drops its own starter_test_* database.
+      DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgres://postgres:postgres@localhost:5432/postgres' || '' }}
+      STARTER_REQUIRE_POSTGRES: ${{ matrix.db == 'postgres' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Pack and extract the CLI
+        run: |
+          mkdir -p artifact
+          cd cli
+          npm pack --pack-destination ../artifact
+          cd ..
+          tar -xzf artifact/lwapp-*.tgz -C artifact
+      - name: Install the packed runtime dependency
+        working-directory: artifact/package
+        run: npm install --omit=dev --ignore-scripts
+      - name: Create a unique target
+        run: echo "PLAIN_TARGET=$(mktemp -d -t plain-ci-app-XXXXXX)" >> "$GITHUB_ENV"
+      - name: Scaffold the plain project
+        working-directory: artifact/package
+        run: >-
+          node dist/index.js --react --${{ matrix.schema }} --${{ matrix.db }} --both
+          --plain-errors ${{ matrix.adapter == 'node' && '--node-adapter' || '' }}
+          --name plain-ci-app --no-install "$PLAIN_TARGET"
+      - name: Install the scaffolded project
+        working-directory: ${{ env.PLAIN_TARGET }}
+        run: bun install
+      - name: Check the scaffolded project
+        working-directory: ${{ env.PLAIN_TARGET }}
+        run: bun run check
+      - name: Tests pass without skips
+        working-directory: ${{ env.PLAIN_TARGET }}
+        run: |
+          set -o pipefail
+          bun run test 2>&1 | tee plain-tests.log
+          # `bun run --filter` prefixes every line with "<workspace> test: ";
+          # strip it so the reporter's summary lines start at column zero.
+          sed -E 's/^server test: //' plain-tests.log > plain-summary.log
+          ! grep -Eq '^ *[1-9][0-9]* fail' plain-summary.log
+          grep -Eq '^ *26 pass' plain-summary.log
+          ! grep -Eq '^ *[1-9][0-9]* skip' plain-summary.log
   packed-smoke:
     needs: combos
     runs-on: ubuntu-latest

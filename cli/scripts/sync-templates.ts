@@ -14,9 +14,11 @@ import {
   DOTFILES,
   NODE_OVERLAY_SETS,
   OVERLAY_SETS,
+  PLAIN_OVERLAY_SETS,
   type Flavor,
   type NodeOverlaySet,
   type OverlaySet,
+  type PlainOverlaySet,
 } from "../src/template-config.ts";
 import { walkFiles } from "../src/walk.ts";
 
@@ -609,7 +611,7 @@ const VITE_REMOVE_ALL: Record<Flavor, Array<{ find: string; count: number }>> = 
 
 const VITE_CLI_EDITS: Array<[find: string, replacement: string]> = [
   [
-    '      "cli/dist/**",\n      "cli/node-adapter/**",\n      "cli/templates/**",\n      "cli/overlays/**",\n',
+    '      "cli/dist/**",\n      "cli/node-adapter/**",\n      "cli/templates/**",\n      "cli/overlays/**",\n      "cli/plain-errors/**",\n',
     "",
   ],
   ['      "cli/dist/**",\n      "cli/node-adapter/**",\n', ""],
@@ -1125,6 +1127,36 @@ async function writeStyleOverlay(
   return assembledFiles(outRoot);
 }
 
+async function writePlainOverlay(outRoot: string, set: PlainOverlaySet): Promise<string[]> {
+  const service = set.endsWith("postgres")
+    ? "cli/plain-errors/postgres/notes.service.ts"
+    : "cli/plain-errors/sqlite/notes.service.ts";
+  await writeOverlayFile(
+    outRoot,
+    "server/src/notes/notes.errors.ts",
+    "cli/plain-errors/server/src/notes/notes.errors.ts",
+  );
+  await writeOverlayFile(
+    outRoot,
+    "server/src/notes/notes.controller.ts",
+    "cli/plain-errors/server/src/notes/notes.controller.ts",
+  );
+  await writeOverlayFile(outRoot, "server/src/notes/notes.service.ts", service);
+  await writeOverlayFile(
+    outRoot,
+    "server/test/plain-errors.test.ts",
+    "cli/plain-errors/server/test/plain-errors.test.ts",
+  );
+  for (const extension of ["mmd", "svg", "png"]) {
+    await writeOverlayFile(
+      outRoot,
+      `architecture.${extension}`,
+      `cli/scripts/assets/architecture.${set}.${extension}`,
+    );
+  }
+  return assembledFiles(outRoot);
+}
+
 async function writeEffectContract(outRoot: string): Promise<void> {
   for (const file of await listFiles(join(REPO_ROOT, "shared/variants/effect"))) {
     if (file !== "notes.contract.ts") throw new SyncError(`Unhandled effect variant file: ${file}`);
@@ -1566,6 +1598,11 @@ async function main(): Promise<void> {
       const overlayRoot = join(overlaysRoot, flavor, style);
       const files = await writeStyleOverlay(flavor, style, overlayRoot);
       console.log(`assembled ${flavor} overlay ${style}: ${files.length} files`);
+    }
+    for (const set of PLAIN_OVERLAY_SETS) {
+      const overlayRoot = join(overlaysRoot, flavor, set);
+      const files = await writePlainOverlay(overlayRoot, set);
+      console.log(`assembled ${flavor} overlay ${set}: ${files.length} files`);
     }
   }
   await rm(TEMPLATES_ROOT, { recursive: true, force: true });

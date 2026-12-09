@@ -14,9 +14,10 @@ import {
   askStyling,
   confirmNonEmpty,
   resolveAdapter,
+  resolveErrorStrategy,
 } from "./prompts.ts";
 import { validateProjectName, type Flavor } from "./rename.ts";
-import { scaffold, type DbEngine, type SchemaLib } from "./scaffold.ts";
+import { scaffold, type DbEngine, type ErrorStrategy, type SchemaLib } from "./scaffold.ts";
 import { defaultStyleFor, type Adapter, type StyleChoice } from "./template-config.ts";
 
 interface ParsedArgs {
@@ -25,6 +26,7 @@ interface ParsedArgs {
   db?: DbEngine;
   style?: StyleChoice;
   adapter?: Adapter;
+  errorStrategy?: ErrorStrategy;
   name?: string;
   target?: string;
   install: boolean;
@@ -71,6 +73,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       parsed.install = false;
     } else if (arg === "--node-adapter") {
       parsed.adapter = "node";
+    } else if (arg === "--plain-errors") {
+      parsed.errorStrategy = "plain";
     } else if (arg === "--help" || arg === "-h") {
       parsed.help = true;
     } else if (arg === "--version" || arg === "-v") {
@@ -122,6 +126,7 @@ async function main(): Promise<void> {
   schema ??= interactive ? await askSchemaLibrary() : "zod";
   db ??= interactive ? await askDatabase() : "sqlite";
   const adapter = await resolveAdapter(parsed.adapter, interactive);
+  const errorStrategy = await resolveErrorStrategy(parsed.errorStrategy, interactive);
   style ??= interactive ? await askStyling(flavor) : defaultStyleFor(flavor);
   target ??= await askDirectory(name);
 
@@ -141,6 +146,7 @@ async function main(): Promise<void> {
     db,
     style,
     adapter,
+    errorStrategy,
   });
   for (const path of result.skipped) {
     console.log(`${styleText("yellow", "!")} skipped existing file: ${path}`);

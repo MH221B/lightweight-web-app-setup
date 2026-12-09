@@ -12,15 +12,20 @@ import {
   scaffold,
   templatesRoot,
   type DbEngine,
+  type ErrorStrategy,
   type SchemaLib,
   type StyleChoice,
 } from "../src/scaffold.ts";
 import {
   ADAPTER_DEPS,
   NODE_OVERLAY_SETS,
+  PLAIN_OVERLAY_SETS,
+  defaultStyleFor,
   overlaySetFor,
+  plainOverlayFor,
   type Adapter,
   type NodeOverlaySet,
+  type PlainOverlaySet,
 } from "../src/template-config.ts";
 
 interface PackageJson {
@@ -69,6 +74,13 @@ async function makeTarget(flavor: Flavor, name = PROJECT): Promise<string> {
   return join(root, name);
 }
 
+async function scaffoldError(options: Parameters<typeof scaffold>[0]): Promise<unknown> {
+  return scaffold(options).then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+}
+
 async function walk(dir: string, base = ""): Promise<string[]> {
   const files: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -87,6 +99,7 @@ async function assertScaffold(
   db: DbEngine = "sqlite",
   style: StyleChoice = flavor === "react" ? "both" : "scss",
   adapter: Adapter = "fastify",
+  errorStrategy: ErrorStrategy = "effect",
 ): Promise<void> {
   const sharedPkg = await readJson<PackageJson>(join(dir, "shared", "package.json"));
   const serverPkg = await readJson<PackageJson>(join(dir, "server", "package.json"));
@@ -116,6 +129,47 @@ async function assertScaffold(
     expect(hostingSource).toContain('from "@nestjs/platform-node"');
   } else {
     expect(appSource).toContain('from "@nestjs/platform-fastify"');
+  }
+
+  const errorsSource = await readFile(
+    join(dir, "server", "src", "notes", "notes.errors.ts"),
+    "utf8",
+  );
+  const controllerSource = await readFile(
+    join(dir, "server", "src", "notes", "notes.controller.ts"),
+    "utf8",
+  );
+  const serviceSource = await readFile(
+    join(dir, "server", "src", "notes", "notes.service.ts"),
+    "utf8",
+  );
+  const plainTestPath = join(dir, "server", "test", "plain-errors.test.ts");
+  if (errorStrategy === "plain") {
+    expect(errorsSource).toContain("export class NotesStorageError extends Error");
+    expect(errorsSource).toContain("NOTES_STORAGE_UNAVAILABLE");
+    expect(errorsSource).toContain("notesUnavailableError");
+    expect(errorsSource).not.toContain('from "effect"');
+    expect(controllerSource).toContain("notesUnavailableError");
+    expect(controllerSource).not.toContain("runNotesEffect");
+    expect(serviceSource).toContain("new NotesStorageError(cause)");
+    expect(serviceSource).not.toContain('from "effect"');
+    if (db === "sqlite") {
+      expect(serviceSource).toContain(".all()");
+      expect(serviceSource).toContain(".get();");
+    } else {
+      expect(serviceSource).toContain("await this.db.select()");
+      expect(serviceSource).toContain("await this.db");
+    }
+    expect((await stat(plainTestPath)).isFile()).toBe(true);
+    expect(await readFile(plainTestPath, "utf8")).toContain('new Error("private failure")');
+    expect(await readFile(join(dir, "server", "test", "notes.test.ts"), "utf8")).toContain(
+      "returns 503 for storage failures",
+    );
+  } else {
+    expect(errorsSource).toContain('Data.TaggedError("NotesStorageError")');
+    expect(controllerSource).toContain("runNotesEffect");
+    expect(serviceSource).toContain("Effect.try");
+    expect(await stat(plainTestPath).catch(() => null)).toBeNull();
   }
 
   expect(envTest).toContain('from "@server/env"');
@@ -210,13 +264,21 @@ async function assertScaffold(
   const diagram = await readFile(join(dir, "architecture.svg"), "utf8");
   const png = await readFile(join(dir, "architecture.png"));
   const pngSource =
-    adapter === "node"
-      ? `cli/scripts/assets/architecture.node-${db}.png`
-      : db === "postgres"
-        ? "cli/scripts/assets/architecture.postgres.png"
-        : "architecture.png";
-  const imageUrl = `https://cdn.jsdelivr.net/gh/MH221B/lightweight-web-app-setup@71a5f41a464181ef82be103a47a1f77be0dab3f9/${pngSource}`;
-  expect(readme).toContain(`](${imageUrl})`);
+    errorStrategy === "plain"
+      ? `cli/scripts/assets/architecture.plain-${adapter}-${db}.png`
+      : adapter === "node"
+        ? `cli/scripts/assets/architecture.node-${db}.png`
+        : db === "postgres"
+          ? "cli/scripts/assets/architecture.postgres.png"
+          : "architecture.png";
+  if (errorStrategy === "plain") {
+    expect(readme).toContain("](architecture.png)");
+    expect(readme).not.toContain("cdn.jsdelivr.net");
+    expect((await stat(join(dir, "architecture.png"))).isFile()).toBe(true);
+  } else {
+    const imageUrl = `https://cdn.jsdelivr.net/gh/MH221B/lightweight-web-app-setup@71a5f41a464181ef82be103a47a1f77be0dab3f9/${pngSource}`;
+    expect(readme).toContain(`](${imageUrl})`);
+  }
   expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   expect(png).toEqual(await readFile(join(REPO_ROOT, pngSource)));
   const databaseLabel = db === "postgres" ? "PostgreSQL" : "SQLite";
@@ -225,6 +287,7 @@ async function assertScaffold(
     expect(text).toContain(databaseLabel);
     expect(text).not.toContain(otherDatabaseLabel);
   }
+  expect(diagramSource).toContain(errorStrategy === "plain" ? "Plain errors" : "Effect");
   if (adapter === "node") {
     expect(diagramSource).toContain("Node adapter");
     expect(diagram).toContain("Node adapter");
@@ -246,11 +309,13 @@ async function assertScaffold(
   expect(svgLabels.sort()).toEqual(sourceLabels.sort());
   expect(readme).toContain("shared/notes.meta.ts");
   if (db === "postgres") {
-    expect(readme).toContain("`7 pass`, `24 skip`");
-    expect(readme).toContain("`25 pass`");
+    expect(readme).toContain(
+      errorStrategy === "plain" ? "`8 pass`, `24 skip`" : "`7 pass`, `24 skip`",
+    );
+    expect(readme).toContain(errorStrategy === "plain" ? "`26 pass`" : "`25 pass`");
   } else {
     expect(readme).not.toContain("24 skip");
-    expect(readme).toContain("`25 pass`");
+    expect(readme).toContain(errorStrategy === "plain" ? "`26 pass`" : "`25 pass`");
   }
 
   if (schema === "zod") {
@@ -261,7 +326,8 @@ async function assertScaffold(
       zod: "3",
     });
     expect(serverPkg.dependencies?.zod).toBe("3");
-    expect(serverPkg.dependencies?.effect).toBe("4.1.0");
+    expect(serverPkg.dependencies?.effect).toBe(errorStrategy === "plain" ? undefined : "4.1.0");
+    expect(sharedPkg.dependencies?.effect).toBeUndefined();
     expect(contract).toContain('import { z } from "zod";');
     expect(env).toContain('import { z } from "zod";');
   } else {
@@ -572,7 +638,21 @@ async function assertScaffold(
   expect(readme).toContain(
     schema === "zod" ? "Zod validates request bodies;" : "Effect Schema validates request bodies;",
   );
-  if (schema === "effect") {
+  if (errorStrategy === "plain") {
+    expect(readme).toContain("Plain TypeScript errors are caught by the Notes controller");
+    expect(readme).not.toContain("Effect handles storage errors");
+    expect(readme).toContain("- `server/test/notes.test.ts`\n- `server/test/plain-errors.test.ts`");
+  } else {
+    expect(readme).not.toContain("plain-errors.test.ts");
+  }
+  if (schema === "zod") {
+    if (errorStrategy === "plain") {
+      expect(readme).toContain(
+        db === "postgres" ? "oRPC v1, Zod, Drizzle, PostgreSQL" : "oRPC v1, Zod, Drizzle, SQLite",
+      );
+      expect(readme).not.toContain("oRPC v1, Effect, Zod,");
+    }
+  } else {
     expect(readme).toContain(
       db === "postgres"
         ? "oRPC v1, Effect, Drizzle, PostgreSQL"
@@ -602,6 +682,7 @@ for (const combo of COMBOS) {
     expect(result.db).toBe(combo.db);
     expect(result.style).toBe(combo.style);
     expect(result.adapter).toBe("fastify");
+    expect(result.errorStrategy).toBe("effect");
     await assertScaffold(combo.flavor, dir, combo.schema, combo.db, combo.style);
   });
 }
@@ -987,6 +1068,7 @@ test("prints the flag recipe when stdin is not a TTY", () => {
   const help = spawnSync("node", [CLI_ENTRY, "--help"], { encoding: "utf8" });
   expect(help.status).toBe(0);
   expect(help.stdout).toContain("--node-adapter");
+  expect(help.stdout).toContain("--plain-errors");
   for (const option of OPTIONS) {
     expect(help.stdout).toContain(option.flags);
     expect(help.stdout).toContain(option.description);
@@ -1099,6 +1181,87 @@ test("spawned entry scaffolds the Node adapter", async () => {
   expect(server.dependencies?.fastify).toBeUndefined();
   expect(await readFile(join(dir, "server", "src", "app.ts"), "utf8")).toContain(
     'from "@nestjs/platform-node"',
+  );
+});
+
+test("spawned entry scaffolds Zod with plain errors", async () => {
+  const dir = await makeTarget("react");
+  const result = spawnSync(
+    "node",
+    [CLI_ENTRY, "--react", "--plain-errors", "--name", PROJECT, "--no-install", dir],
+    {
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, LWAPP_TEMPLATES_DIR: templatesRoot() },
+    },
+  );
+  expect(result.status).toBe(0);
+  expect(`${result.stdout}${result.stderr}`).not.toContain("Error handling:");
+  const server = await readJson<PackageJson>(join(dir, "server", "package.json"));
+  const shared = await readJson<PackageJson>(join(dir, "shared", "package.json"));
+  expect(server.dependencies?.effect).toBeUndefined();
+  expect(shared.dependencies?.effect).toBeUndefined();
+  const readme = await readFile(join(dir, "README.md"), "utf8");
+  expect(readme).toContain("Plain TypeScript errors are caught by the Notes controller");
+  expect(readme).toContain("oRPC v1, Zod, Drizzle, SQLite");
+  expect(readme).not.toContain("oRPC v1, Effect, Zod,");
+  expect(readme).toContain("](architecture.png)");
+  expect((await stat(join(dir, "server", "test", "plain-errors.test.ts"))).isFile()).toBe(true);
+  expect(await readFile(join(dir, "server", "src", "notes", "notes.errors.ts"), "utf8")).toContain(
+    "export class NotesStorageError extends Error",
+  );
+});
+
+test("spawned entry scaffolds Effect Schema with plain errors", async () => {
+  const dir = await makeTarget("react");
+  const result = spawnSync(
+    "node",
+    [CLI_ENTRY, "--react", "--effect", "--plain-errors", "--name", PROJECT, "--no-install", dir],
+    {
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, LWAPP_TEMPLATES_DIR: templatesRoot() },
+    },
+  );
+  expect(result.status).toBe(0);
+  expect(`${result.stdout}${result.stderr}`).not.toContain("Error handling:");
+  const server = await readJson<PackageJson>(join(dir, "server", "package.json"));
+  const shared = await readJson<PackageJson>(join(dir, "shared", "package.json"));
+  expect(server.dependencies?.effect).toBe("4.1.0");
+  expect(shared.dependencies?.effect).toBe("4.1.0");
+  const readme = await readFile(join(dir, "README.md"), "utf8");
+  expect(readme).toContain("Plain TypeScript errors are caught by the Notes controller");
+  expect(readme).toContain("oRPC v1, Effect, Drizzle, SQLite");
+  expect(readme).toContain("](architecture.png)");
+  expect((await stat(join(dir, "server", "test", "plain-errors.test.ts"))).isFile()).toBe(true);
+  expect(
+    await readFile(join(dir, "server", "src", "notes", "notes.errors.ts"), "utf8"),
+  ).not.toContain('from "effect"');
+});
+
+test("spawned entry keeps Effect errors when --plain-errors is omitted", async () => {
+  const dir = await makeTarget("react");
+  const result = spawnSync("node", [CLI_ENTRY, "--react", "--name", PROJECT, "--no-install", dir], {
+    encoding: "utf8",
+    input: "",
+    env: { ...process.env, LWAPP_TEMPLATES_DIR: templatesRoot() },
+  });
+  expect(result.status).toBe(0);
+  expect(`${result.stdout}${result.stderr}`).not.toContain("Error handling:");
+  const server = await readJson<PackageJson>(join(dir, "server", "package.json"));
+  const shared = await readJson<PackageJson>(join(dir, "shared", "package.json"));
+  expect(server.dependencies?.effect).toBe("4.1.0");
+  expect(shared.dependencies?.effect).toBeUndefined();
+  const readme = await readFile(join(dir, "README.md"), "utf8");
+  expect(readme).toContain("Effect handles storage errors");
+  expect(readme).toContain(
+    "https://cdn.jsdelivr.net/gh/MH221B/lightweight-web-app-setup@71a5f41a464181ef82be103a47a1f77be0dab3f9/architecture.png",
+  );
+  expect(
+    await stat(join(dir, "server", "test", "plain-errors.test.ts")).catch(() => null),
+  ).toBeNull();
+  expect(await readFile(join(dir, "server", "src", "notes", "notes.errors.ts"), "utf8")).toContain(
+    "Data.TaggedError",
   );
 });
 
@@ -1447,6 +1610,250 @@ test("non-TTY styling defaults and explicit flags follow the selected flavor", a
     expect(result.status).toBe(0);
     await assertScaffold(flavor, dir, "zod", "sqlite", expected);
   }
+});
+
+const PLAIN_CASES: Array<{ set: PlainOverlaySet; db: DbEngine; adapter: Adapter }> = [
+  { set: "plain-fastify-sqlite", db: "sqlite", adapter: "fastify" },
+  { set: "plain-fastify-postgres", db: "postgres", adapter: "fastify" },
+  { set: "plain-node-sqlite", db: "sqlite", adapter: "node" },
+  { set: "plain-node-postgres", db: "postgres", adapter: "node" },
+];
+
+test("plain-overlay maps every adapter/database pair", () => {
+  expect([...PLAIN_OVERLAY_SETS]).toEqual(PLAIN_CASES.map(({ set }) => set));
+  for (const { set, db, adapter } of PLAIN_CASES) {
+    expect(plainOverlayFor(db, adapter)).toBe(set);
+  }
+});
+
+for (const flavor of ["react", "angular"] as const) {
+  for (const { set, db, adapter } of PLAIN_CASES) {
+    test(`plain-overlay composes the ${flavor} ${set} set`, async () => {
+      const dir = join(REPO_ROOT, "cli", "overlays", flavor, set);
+      expect((await walk(dir)).sort()).toEqual(
+        [
+          "architecture.mmd",
+          "architecture.png",
+          "architecture.svg",
+          "server/src/notes/notes.controller.ts",
+          "server/src/notes/notes.errors.ts",
+          "server/src/notes/notes.service.ts",
+          "server/test/plain-errors.test.ts",
+        ].sort(),
+      );
+      expect(await stat(join(dir, "README.md")).catch(() => null)).toBeNull();
+      expect(await stat(join(dir, "server", "package.json")).catch(() => null)).toBeNull();
+      expect(await stat(join(dir, "shared", "package.json")).catch(() => null)).toBeNull();
+      expect(await stat(join(dir, "removals.json")).catch(() => null)).toBeNull();
+
+      const source = await readFile(join(dir, "architecture.mmd"), "utf8");
+      const svg = await readFile(join(dir, "architecture.svg"), "utf8");
+      const databaseLabel = db === "postgres" ? "PostgreSQL" : "SQLite";
+      expect(source).toContain("Plain errors");
+      expect(source).toContain(databaseLabel);
+      expect(source).toContain(adapter === "node" ? "Node adapter" : "Fastify");
+      expect(svgLabels(svg).sort()).toEqual(mermaidLabels(source).sort());
+      const png = await readFile(join(dir, "architecture.png"));
+      expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      expect(
+        await readFile(join(dir, "server", "src", "notes", "notes.errors.ts"), "utf8"),
+      ).toContain("export class NotesStorageError extends Error");
+      expect(
+        await readFile(join(dir, "server", "src", "notes", "notes.controller.ts"), "utf8"),
+      ).toContain("notesUnavailableError");
+      const service = await readFile(
+        join(dir, "server", "src", "notes", "notes.service.ts"),
+        "utf8",
+      );
+      expect(service).toContain("new NotesStorageError(cause)");
+      expect(service).not.toContain('from "effect"');
+    });
+  }
+}
+
+const PLAIN_SCAFFOLD_CASES = (["react", "angular"] as const).flatMap((flavor) =>
+  (["zod", "effect"] as const).flatMap((schema) =>
+    (["sqlite", "postgres"] as const).flatMap((db) =>
+      (["fastify", "node"] as const).map((adapter) => ({
+        flavor,
+        schema,
+        db,
+        adapter,
+        style: defaultStyleFor(flavor),
+      })),
+    ),
+  ),
+);
+
+for (const combo of PLAIN_SCAFFOLD_CASES) {
+  test(`scaffolds plain errors ${combo.flavor} ${combo.schema} ${combo.db} ${combo.adapter}`, async () => {
+    const dir = await makeTarget(combo.flavor);
+    const result = await scaffold({
+      ...combo,
+      projectName: PROJECT,
+      targetDir: dir,
+      errorStrategy: "plain",
+    });
+    expect(result.flavor).toBe(combo.flavor);
+    expect(result.schema).toBe(combo.schema);
+    expect(result.db).toBe(combo.db);
+    expect(result.style).toBe(combo.style);
+    expect(result.adapter).toBe(combo.adapter);
+    expect(result.errorStrategy).toBe("plain");
+    await assertScaffold(
+      combo.flavor,
+      dir,
+      combo.schema,
+      combo.db,
+      combo.style,
+      combo.adapter,
+      "plain",
+    );
+  });
+}
+
+for (const flavor of ["react", "angular"] as const) {
+  test(`plain errors cover every ${flavor} style`, async () => {
+    for (const style of ["scss", "tailwind", "both"] as const) {
+      const dir = await makeTarget(flavor);
+      const result = await scaffold({
+        flavor,
+        projectName: PROJECT,
+        targetDir: dir,
+        schema: "zod",
+        db: "sqlite",
+        style,
+        errorStrategy: "plain",
+      });
+      expect(result.style).toBe(style);
+      expect(result.errorStrategy).toBe("plain");
+      await assertScaffold(flavor, dir, "zod", "sqlite", style, "fastify", "plain");
+    }
+  });
+}
+
+test("plain READMEs list the plain test in the Notes removal instructions", async () => {
+  for (const flavor of ["react", "angular"] as const) {
+    const dir = await makeTarget(flavor);
+    await scaffold({
+      flavor,
+      projectName: PROJECT,
+      targetDir: dir,
+      schema: "zod",
+      db: "sqlite",
+      errorStrategy: "plain",
+    });
+    const readme = await readFile(join(dir, "README.md"), "utf8");
+    expect(readme).toContain("- `server/test/notes.test.ts`\n- `server/test/plain-errors.test.ts`");
+  }
+});
+
+test("plain errors reject user-owned manifests before writing", async () => {
+  const selections = [
+    { schema: "zod", db: "sqlite", adapter: "fastify" },
+    { schema: "effect", db: "postgres", adapter: "fastify" },
+  ] as const;
+  for (const manifest of ["server/package.json", "shared/package.json"]) {
+    for (const selection of selections) {
+      const dir = await makeTarget("react");
+      const file = join(dir, manifest);
+      const text = `// hand-written ${manifest}\n`;
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, text);
+
+      const error = await scaffoldError({
+        flavor: "react",
+        projectName: PROJECT,
+        targetDir: dir,
+        errorStrategy: "plain",
+        ...selection,
+      });
+      expect(error).toBeInstanceOf(Error);
+      expect(error).toHaveProperty(
+        "message",
+        `Cannot scaffold plain errors over an existing ${manifest}`,
+      );
+      expect(await readFile(file, "utf8")).toBe(text);
+      expect(await walk(dir)).toEqual([manifest]);
+    }
+  }
+});
+
+test("plain errors preserve user-owned diagrams and Notes sources", async () => {
+  const cases = [
+    {
+      path: "architecture.mmd",
+      text: "-- hand-written diagram\n",
+      selection: { schema: "zod", db: "sqlite", adapter: "fastify" },
+    },
+    {
+      path: "architecture.mmd",
+      text: "-- hand-written overlay diagram\n",
+      selection: { schema: "effect", db: "postgres", adapter: "fastify" },
+    },
+    {
+      path: "server/src/notes/notes.controller.ts",
+      text: "// hand-written controller\nexport const controller = 1;\n",
+      selection: { schema: "zod", db: "sqlite", adapter: "fastify" },
+    },
+    {
+      path: "server/src/notes/notes.service.ts",
+      text: "// hand-written service\nexport const service = 1;\n",
+      selection: { schema: "effect", db: "postgres", adapter: "fastify" },
+    },
+  ] as const;
+  for (const { path, text, selection } of cases) {
+    const dir = await makeTarget("react");
+    const file = join(dir, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, text);
+
+    const error = await scaffoldError({
+      flavor: "react",
+      projectName: PROJECT,
+      targetDir: dir,
+      errorStrategy: "plain",
+      ...selection,
+    });
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toHaveProperty("message", `Overlay conflicts with an existing file: ${path}`);
+    expect(await readFile(file, "utf8")).toBe(text);
+  }
+});
+
+test("plain errors skip a user-owned README in base mode and conflict in overlay mode", async () => {
+  const text = "# My notes\n\nEffect handles storage errors is my own sentence.\n";
+  const baseDir = await makeTarget("react");
+  const baseReadme = join(baseDir, "README.md");
+  await mkdir(baseDir, { recursive: true });
+  await writeFile(baseReadme, text);
+  const base = await scaffold({
+    flavor: "react",
+    projectName: PROJECT,
+    targetDir: baseDir,
+    schema: "zod",
+    db: "sqlite",
+    errorStrategy: "plain",
+  });
+  expect(base.errorStrategy).toBe("plain");
+  expect(base.skipped).toContain("README.md");
+  expect(await readFile(baseReadme, "utf8")).toBe(text);
+
+  const overlayDir = await makeTarget("react");
+  const overlayReadme = join(overlayDir, "README.md");
+  await mkdir(overlayDir, { recursive: true });
+  await writeFile(overlayReadme, text);
+  const error = await scaffoldError({
+    flavor: "react",
+    projectName: PROJECT,
+    targetDir: overlayDir,
+    schema: "effect",
+    db: "postgres",
+    errorStrategy: "plain",
+  });
+  expect(error).toBeInstanceOf(Error);
+  expect(error).toHaveProperty("message", "Overlay conflicts with an existing file: README.md");
+  expect(await readFile(overlayReadme, "utf8")).toBe(text);
 });
 
 afterAll(async () => {

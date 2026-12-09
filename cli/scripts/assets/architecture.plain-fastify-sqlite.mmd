@@ -1,0 +1,15 @@
+flowchart TB
+  Client[Web client<br/>TanStack Query · oRPC]
+  Shared[Shared data layer<br/>oRPC v1 contract · api.ts]
+  API[NestJS controller<br/>Fastify on Bun]
+  subgraph Storage
+    direction LR
+    Service[Injectable service<br/>Plain errors]
+    DB[(SQLite<br/>Drizzle · bun:sqlite)]
+    Service --> DB
+  end
+
+  Client -->|HTTP request| API
+  API --> Service
+  Shared -.->|types + fetch helpers| Client
+  Shared -.->|contract| API
