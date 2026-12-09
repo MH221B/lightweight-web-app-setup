@@ -24,6 +24,52 @@ const DEFAULT_TEMPLATES_DIR = fileURLToPath(new URL("../templates", import.meta.
 const DOTFILE_NAMES = Object.fromEntries(
   Object.entries(DOTFILES).map(([name, mapped]) => [mapped, name]),
 );
+const STARTER_LICENSE = "LICENSE";
+const THIRD_PARTY_NOTICES = "THIRD_PARTY_NOTICES.md";
+
+function thirdPartyNotices(license: string): string {
+  return [
+    "# Third-party notices",
+    "",
+    "This project was generated from the lightweight-web-app-setup starter and",
+    "contains portions of its source code. The starter is licensed under the MIT",
+    "License, reproduced below. This notice does not set the license for this",
+    "project.",
+    "",
+    license.trimEnd(),
+    "",
+  ].join("\n");
+}
+
+// A generated project belongs to its user, so it must not inherit the starter's
+// LICENSE or package.json license field. The MIT terms still cover the starter
+// code copied into the project, so keep the copyright and permission notice in
+// a separate third-party notice file.
+async function preserveStarterNotice(
+  templateDir: string,
+  targetDir: string,
+  written: string[],
+  skipped: string[],
+): Promise<void> {
+  const license = await readFile(join(templateDir, STARTER_LICENSE), "utf8").catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    },
+  );
+  if (license === null) return;
+
+  // A user-provided LICENSE is theirs; never delete or overwrite it.
+  if (!skipped.includes(STARTER_LICENSE)) {
+    await rm(join(targetDir, STARTER_LICENSE), { force: true });
+    const index = written.indexOf(STARTER_LICENSE);
+    if (index >= 0) written.splice(index, 1);
+  }
+
+  if (skipped.includes(THIRD_PARTY_NOTICES)) return;
+  await writeFile(join(targetDir, THIRD_PARTY_NOTICES), thirdPartyNotices(license));
+  written.push(THIRD_PARTY_NOTICES);
+}
 
 export const COMBOS = (["react", "angular"] as const).flatMap((flavor) =>
   (["zod", "effect"] as const).flatMap((schema) =>
@@ -277,6 +323,8 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
     removed.push(...(await applyRemovals(overlay.removals, targetDir, written)));
     await copyTree(overlay.dir, targetDir, written, skipped, true);
   }
+
+  await preserveStarterNotice(templateDir, targetDir, written, skipped);
 
   const displayName = humanize(options.projectName);
   const spans = await renameProject({

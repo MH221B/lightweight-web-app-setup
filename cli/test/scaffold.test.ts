@@ -25,6 +25,7 @@ import {
 
 interface PackageJson {
   name?: string;
+  license?: string;
   workspaces?: string[];
   scripts?: Record<string, string>;
   overrides?: Record<string, string | Record<string, string>>;
@@ -284,6 +285,7 @@ async function assertScaffold(
 
   const pkg = await readJson<PackageJson>(join(dir, "package.json"));
   expect(pkg.name).toBe(PROJECT);
+  expect(pkg.license).toBeUndefined();
   expect(pkg.workspaces).toEqual(
     flavor === "react" ? ["client", "server", "shared"] : ["client-angular", "server", "shared"],
   );
@@ -549,6 +551,13 @@ async function assertScaffold(
   expect((await stat(join(dir, ".gitattributes"))).isFile()).toBe(true);
   expect(await stat(join(dir, "_gitignore")).catch(() => null)).toBeNull();
   expect(await stat(join(dir, "bun.lock")).catch(() => null)).toBeNull();
+  // The starter license must not ship as the generated project's license, but
+  // the MIT notice for the copied starter code must still accompany it.
+  expect(await stat(join(dir, "LICENSE")).catch(() => null)).toBeNull();
+  const notices = await readFile(join(dir, "THIRD_PARTY_NOTICES.md"), "utf8");
+  expect(notices).toContain("MIT License");
+  expect(notices).toContain("Copyright (c) 2026 MH221B");
+  expect(notices).toContain("lightweight-web-app-setup");
 
   expect(readme.startsWith(`# ${DISPLAY}\n`)).toBe(true);
   expect(readme).not.toContain("Copying this baseline");
@@ -776,6 +785,30 @@ test("keeps existing files and reports the skip", async () => {
 
   expect(await readFile(existing, "utf8")).toBe(existingText);
   expect(lines).toEqual([]);
+});
+
+test("keeps a user-owned LICENSE and still adds the starter notice", async () => {
+  const dir = await makeTarget("react");
+  const ownLicense = join(dir, "LICENSE");
+  const ownText = "Copyright (c) 2026 Acme\n";
+  await mkdir(dir, { recursive: true });
+  await writeFile(ownLicense, ownText);
+
+  const result = await scaffold({
+    flavor: "react",
+    projectName: PROJECT,
+    targetDir: dir,
+    schema: "zod",
+    db: "sqlite",
+  });
+
+  expect(result.skipped).toContain("LICENSE");
+  expect(await readFile(ownLicense, "utf8")).toBe(ownText);
+  expect(await readFile(join(dir, "THIRD_PARTY_NOTICES.md"), "utf8")).toContain(
+    "Copyright (c) 2026 MH221B",
+  );
+  const pkg = await readJson<PackageJson>(join(dir, "package.json"));
+  expect(pkg.license).toBeUndefined();
 });
 
 test("rejects variant conflicts with existing files", async () => {

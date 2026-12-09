@@ -8,6 +8,7 @@ type WrittenSpans = Map<string, Array<[number, number]>>;
 
 interface PackageJson {
   name?: string;
+  license?: string;
   scripts?: Record<string, string>;
   [key: string]: unknown;
 }
@@ -157,6 +158,8 @@ export async function renameProject(options: RenameOptions): Promise<WrittenSpan
     const rootPkg = await readJson<PackageJson>(rootPkgPath);
     if (!rootPkg.scripts) throw new Error("root package.json: missing scripts");
     rootPkg.name = projectName;
+    // The starter's license is not the generated project's license.
+    delete rootPkg.license;
     renameFilters(rootPkg.scripts, filterFrom, `--filter ${clientPkg}`);
     await writeJson(rootPkgPath, rootPkg);
   }
